@@ -1,17 +1,21 @@
 package com.banglish.keyboard
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -29,7 +33,8 @@ class KeyboardService : InputMethodService() {
     // voice
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
-    private var voiceLang = "bn-BD"
+    private val voiceLang: String get() = if (bangla) "bn-BD" else "en-US"
+    private val handler = Handler(Looper.getMainLooper())
 
     private val enRows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
 
@@ -57,12 +62,6 @@ class KeyboardService : InputMethodService() {
         bar.addView(key("বাংলা→Banglish", 2f, 12f, "#1A73E8", 36) { convert(true) })
         bar.addView(key("Banglish→বাংলা", 2f, 12f, "#1A73E8", 36) { convert(false) })
         micBtn = key("", 1.4f, 12f, "#188038", 36) { toggleVoice() }
-        micBtn.setOnLongClickListener {
-            voiceLang = if (voiceLang == "bn-BD") "en-US" else "bn-BD"
-            updateMic()
-            toast(if (voiceLang == "bn-BD") "ভয়েস: বাংলা" else "Voice: English")
-            true
-        }
         bar.addView(micBtn)
         bar.addView(key("Translate", 1.5f, 12f, "#5F6368", 36) {
             toast("Translate পরের ধাপে যোগ হবে")
@@ -117,9 +116,10 @@ class KeyboardService : InputMethodService() {
         }
         bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f) { commit(" ") })
         bottom.addView(key(".") { commit(".") })
-        bottom.addView(key("⌫", 1.4f) { backspace() })
+        bottom.addView(repeatKey("⌫", 1.4f) { backspace() })
         bottom.addView(key("⏎", 1.4f) { enter() })
         keys.addView(bottom)
+        updateMic()
     }
 
     // ---------------------------------------------------------------
@@ -243,6 +243,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun stopVoiceCompletely() {
+        handler.removeCallbacksAndMessages(null)
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null
@@ -286,6 +287,33 @@ class KeyboardService : InputMethodService() {
             setColor(Color.parseColor(color))
             cornerRadius = dp(6).toFloat()
         }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun repeatKey(label: String, weight: Float, onTick: () -> Unit): Button {
+        val b = key(label, weight) {}
+        val runner = object : Runnable {
+            override fun run() {
+                onTick()
+                handler.postDelayed(this, 45)
+            }
+        }
+        b.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onTick()
+                    handler.postDelayed(runner, 400)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    handler.removeCallbacks(runner)
+                }
+            }
+            true
+        }
+        return b
     }
 
     private fun key(
