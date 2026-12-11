@@ -2,42 +2,100 @@ package com.banglish.keyboard
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.method.ScrollingMovementMethod
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class KeyboardService : InputMethodService() {
 
+    // ---------- colours ----------
+    private val cBgTop = Color.parseColor("#1D222B")
+    private val cBgBottom = Color.parseColor("#11141A")
+    private val cKey = Color.parseColor("#2D333D")
+    private val cFn = Color.parseColor("#232830")
+    private val cSpace = Color.parseColor("#363E4A")
+    private val cText = Color.parseColor("#EDEFF3")
+    private val cFnText = Color.parseColor("#AAB3C2")
+    private val cAccent = Color.parseColor("#4F8CFF")
+    private val cGreen = Color.parseColor("#2EAD6B")
+    private val cRed = Color.parseColor("#E5484D")
+    private val cGray = Color.parseColor("#4A5262")
+
+    // ---------- state ----------
     private var bangla = false
     private var bnPage = 0          // 0 = ব্যঞ্জন, 1 = স্বর/চিহ্ন
     private var shift = false
+    private var panelOpen = false
     private lateinit var keys: LinearLayout
+    private lateinit var panel: LinearLayout
+    private lateinit var chipRow: LinearLayout
+    private lateinit var resultView: TextView
     private lateinit var micBtn: Button
+    private lateinit var transBtn: Button
+    private lateinit var soundBtn: Button
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("kb", Context.MODE_PRIVATE) }
 
     // voice
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private val voiceLang: String get() = if (bangla) "bn-BD" else "en-US"
-    private val handler = Handler(Looper.getMainLooper())
+
+    // sound
+    private var sp: SoundPool? = null
+    private var sKey = 0
+    private var sFn = 0
+    private var soundOn = true
+
+    // translate
+    private var targetCode = "bn"
+    private var lastSource = ""
+    private var lastFromBox = true
+    private var lastResult = ""
+    private var reqId = 0
+
+    private val langs = listOf(
+        "বাংলা" to "bn", "English" to "en", "हिन्दी" to "hi", "اردو" to "ur",
+        "العربية" to "ar", "Español" to "es", "Français" to "fr", "Deutsch" to "de",
+        "Português" to "pt", "Русский" to "ru", "中文" to "zh-CN", "日本語" to "ja",
+        "한국어" to "ko", "Türkçe" to "tr", "Indonesia" to "id", "Melayu" to "ms",
+        "Italiano" to "it", "தமிழ்" to "ta", "ਪੰਜਾਬੀ" to "pa", "नेपाली" to "ne",
+        "ไทย" to "th", "Tiếng Việt" to "vi", "فارسی" to "fa"
+    )
 
     private val enRows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
-
     private val bnConsonants = listOf(
         listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ"),
         listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন"),
@@ -52,49 +110,119 @@ class KeyboardService : InputMethodService() {
     )
 
     // ---------------------------------------------------------------
+    override fun onCreate() {
+        super.onCreate()
+        soundOn = prefs.getBoolean("sound", true)
+        targetCode = prefs.getString("target", "bn") ?: "bn"
+        initSound()
+    }
+
     override fun onCreateInputView(): View {
+        panelOpen = false
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#202124"))
-            setPadding(dp(2), dp(3), dp(2), dp(3))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(cBgTop, cBgBottom)
+            )
+            setPadding(dp(3), dp(4), dp(3), dp(5))
         }
+
+        // top toolbar
         val bar = row()
-        bar.addView(key("বাংলা→Banglish", 2f, 12f, "#1A73E8", 36) { convert(true) })
-        bar.addView(key("Banglish→বাংলা", 2f, 12f, "#1A73E8", 36) { convert(false) })
-        micBtn = key("", 1.4f, 12f, "#188038", 36) { toggleVoice() }
+        bar.addView(key("বাংলা→Banglish", 2f, 12f, cAccent, 36, Color.WHITE, true) { convert(true) })
+        bar.addView(key("Banglish→বাংলা", 2f, 12f, cAccent, 36, Color.WHITE, true) { convert(false) })
+        micBtn = key("", 1.3f, 12f, cGreen, 36, Color.WHITE, true) { toggleVoice() }
         bar.addView(micBtn)
-        bar.addView(key("Translate", 1.5f, 12f, "#5F6368", 36) {
-            toast("Translate পরের ধাপে যোগ হবে")
-        })
+        transBtn = key("🌐", 1.0f, 14f, cGray, 36, Color.WHITE, true) {
+            if (panelOpen) closePanel() else openPanel()
+        }
+        bar.addView(transBtn)
+        soundBtn = key("", 0.8f, 14f, cGray, 36, Color.WHITE, true) { toggleSound() }
+        bar.addView(soundBtn)
         root.addView(bar)
 
         keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(keys)
+
+        // translate panel
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(214)
+            )
+        }
+        val pr1 = row()
+        pr1.addView(key("⌨ কিবোর্ড", 1.3f, 13f, cAccent, 36, Color.WHITE, true) { closePanel() })
+        pr1.addView(key("✏ লেখা অনুবাদ", 1.5f, 13f, cKey, 36, cText, true) { translate(boxText(), true) })
+        pr1.addView(key("📋 কপি করা", 1.3f, 13f, cKey, 36, cText, true) { translate(clipText(), false) })
+        panel.addView(pr1)
+
+        val hs = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
+            )
+        }
+        chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hs.addView(chipRow)
+        panel.addView(hs)
+        buildChips()
+
+        resultView = TextView(this).apply {
+            textSize = 16f
+            setTextColor(cText)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rect(cFn, 10)
+            movementMethod = ScrollingMovementMethod()
+            text = "যা অনুবাদ করতে চান: লিখে \"লেখা অনুবাদ\" চাপুন, অথবা মেসেজ কপি করে \"কপি করা\" চাপুন।"
+            setTextColor(cFnText)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        }
+        panel.addView(resultView)
+
+        val pr4 = row()
+        pr4.addView(key("✓ বসাও", 1f, 15f, cGreen, 40, Color.WHITE, true) { insertResult() })
+        panel.addView(pr4)
+        root.addView(panel)
+
         render()
         updateMic()
+        updateSoundBtn()
+        updateTransBtn()
         return root
     }
 
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        if (!restarting && ::panel.isInitialized && panelOpen) closePanel()
+    }
+
+    // ---------------------------------------------------------------
+    // keyboard layout
     private fun render() {
         keys.removeAllViews()
         if (bangla) {
             val rows = if (bnPage == 0) bnConsonants else bnVowels
             for (r in rows) {
                 val row = row()
-                for (s in r) row.addView(key(label(s)) { commit(s) })
+                for (s in r) row.addView(key(label(s), 1f, 18f) { commit(s) })
                 keys.addView(row)
             }
         } else {
             enRows.forEachIndexed { idx, r ->
                 val row = row()
                 if (idx == 3) {
-                    row.addView(key("⇧", 1.5f, bg = if (shift) "#8AB4F8" else "#3C4043") {
+                    row.addView(key("⇧", 1.5f, 18f, if (shift) cAccent else cFn,
+                        40, if (shift) Color.WHITE else cFnText, true) {
                         shift = !shift; render()
                     })
                 }
                 for (c in r) {
                     val ch = if (shift && idx > 0) c.uppercaseChar() else c
-                    row.addView(key(ch.toString()) {
+                    row.addView(key(ch.toString(), 1f, 19f) {
                         commit(ch.toString())
                         if (shift) { shift = false; render() }
                     })
@@ -104,20 +232,20 @@ class KeyboardService : InputMethodService() {
         }
 
         val bottom = row()
-        bottom.addView(key(if (bangla) "EN" else "বাং", 1.4f) {
+        bottom.addView(key(if (bangla) "EN" else "বাং", 1.4f, 16f, cFn, 40, cFnText, true) {
             bangla = !bangla; shift = false; render()
         })
         if (bangla) {
-            bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f) {
+            bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f, cFn, 40, cFnText, true) {
                 bnPage = if (bnPage == 0) 1 else 0; render()
             })
         } else {
-            bottom.addView(key(",") { commit(",") })
+            bottom.addView(key(",", 1f, 18f, cFn, 40, cFnText, true) { commit(",") })
         }
-        bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f) { commit(" ") })
-        bottom.addView(key(".") { commit(".") })
+        bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
+        bottom.addView(key(".", 1f, 18f, cFn, 40, cFnText, true) { commit(".") })
         bottom.addView(repeatKey("⌫", 1.4f) { backspace() })
-        bottom.addView(key("⏎", 1.4f) { enter() })
+        bottom.addView(key("⏎", 1.4f, 18f, cAccent, 40, Color.WHITE, true) { enter() })
         keys.addView(bottom)
         updateMic()
     }
@@ -161,6 +289,143 @@ class KeyboardService : InputMethodService() {
         ic.deleteSurroundingText(before.length, after.length)
         ic.commitText(result, 1)
         ic.endBatchEdit()
+    }
+
+    // ---------------------------------------------------------------
+    // translate panel
+    private fun openPanel() {
+        panelOpen = true
+        keys.visibility = View.GONE
+        panel.visibility = View.VISIBLE
+        updateTransBtn()
+    }
+
+    private fun closePanel() {
+        panelOpen = false
+        panel.visibility = View.GONE
+        keys.visibility = View.VISIBLE
+        updateTransBtn()
+    }
+
+    private fun updateTransBtn() {
+        if (!::transBtn.isInitialized) return
+        transBtn.text = if (panelOpen) "⌨" else "🌐"
+        setBg(transBtn, if (panelOpen) cAccent else cGray)
+    }
+
+    private fun buildChips() {
+        chipRow.removeAllViews()
+        for ((name, code) in langs) {
+            val sel = code == targetCode
+            val b = Button(this).apply {
+                text = name
+                textSize = 13f
+                isAllCaps = false
+                setTextColor(if (sel) Color.WHITE else cFnText)
+                minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+                setPadding(dp(13), 0, dp(13), 0)
+                stateListAnimator = null
+                background = rect(if (sel) cAccent else cFn, 17)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)
+                ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                setOnClickListener {
+                    click(true)
+                    targetCode = code
+                    prefs.edit().putString("target", code).apply()
+                    buildChips()
+                    if (lastSource.isNotEmpty()) translate(lastSource, lastFromBox)
+                }
+            }
+            chipRow.addView(b)
+        }
+    }
+
+    private fun boxText(): String {
+        val ic = currentInputConnection ?: return ""
+        val b = ic.getTextBeforeCursor(5000, 0)?.toString() ?: ""
+        val a = ic.getTextAfterCursor(5000, 0)?.toString() ?: ""
+        return b + a
+    }
+
+    private fun clipText(): String {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip
+            if (clip != null && clip.itemCount > 0) {
+                clip.getItemAt(0).coerceToText(this)?.toString() ?: ""
+            } else ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    private fun translate(text: String, fromBox: Boolean) {
+        if (text.isBlank()) {
+            toast(if (fromBox) "আগে কিছু লিখুন" else "কিছু কপি করা নেই")
+            return
+        }
+        lastSource = text
+        lastFromBox = fromBox
+        val id = ++reqId
+        resultView.setTextColor(cFnText)
+        resultView.text = "অনুবাদ হচ্ছে…"
+        val tl = targetCode
+        Thread {
+            val out = try { googleTranslate(text, tl) } catch (e: Exception) { null }
+            handler.post {
+                if (id != reqId) return@post
+                if (out.isNullOrBlank()) {
+                    lastResult = ""
+                    resultView.setTextColor(cRed)
+                    resultView.text = "অনুবাদ হয়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
+                } else {
+                    lastResult = out
+                    resultView.setTextColor(cText)
+                    resultView.text = out
+                }
+            }
+        }.start()
+    }
+
+    private fun googleTranslate(text: String, tl: String): String {
+        val q = URLEncoder.encode(text.take(1800), "UTF-8")
+        val url = URL(
+            "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$tl&dt=t&q=$q"
+        )
+        val c = url.openConnection() as HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 12000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0")
+        try {
+            val body = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONArray(body).getJSONArray(0)
+            val sb = StringBuilder()
+            for (i in 0 until arr.length()) {
+                val seg = arr.optJSONArray(i) ?: continue
+                sb.append(seg.optString(0, ""))
+            }
+            return sb.toString()
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun insertResult() {
+        if (lastResult.isEmpty()) {
+            toast("আগে অনুবাদ করুন")
+            return
+        }
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        if (lastFromBox) {
+            val before = ic.getTextBeforeCursor(5000, 0)?.toString() ?: ""
+            val after = ic.getTextAfterCursor(5000, 0)?.toString() ?: ""
+            ic.deleteSurroundingText(before.length, after.length)
+        }
+        ic.commitText(lastResult, 1)
+        ic.endBatchEdit()
+        closePanel()
     }
 
     // ---------------------------------------------------------------
@@ -239,7 +504,7 @@ class KeyboardService : InputMethodService() {
         if (!::micBtn.isInitialized) return
         val lang = if (voiceLang == "bn-BD") "বাং" else "EN"
         micBtn.text = if (listening) "⏹ শুনছি…" else "🎤 $lang"
-        setBg(micBtn, if (listening) "#D93025" else "#188038")
+        setBg(micBtn, if (listening) cRed else cGreen)
     }
 
     private fun stopVoiceCompletely() {
@@ -258,7 +523,75 @@ class KeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         stopVoiceCompletely()
+        sp?.release()
+        sp = null
         super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------
+    // key-press sound (generated in code, no audio files needed)
+    private fun initSound() {
+        try {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build()
+            val f1 = File(cacheDir, "k1.wav").also { it.writeBytes(wav(1500.0, 28, 0.55)) }
+            val f2 = File(cacheDir, "k2.wav").also { it.writeBytes(wav(900.0, 34, 0.6)) }
+            sKey = pool.load(f1.absolutePath, 1)
+            sFn = pool.load(f2.absolutePath, 1)
+            sp = pool
+        } catch (e: Exception) {
+            sp = null
+        }
+    }
+
+    private fun wav(freq: Double, ms: Int, vol: Double): ByteArray {
+        val sr = 22050
+        val n = sr * ms / 1000
+        val data = ByteBuffer.allocate(n * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until n) {
+            val t = i.toDouble() / sr
+            val att = minOf(1.0, i / (sr * 0.002))
+            val env = Math.exp(-i.toDouble() / (n * 0.22))
+            val v = (Math.sin(2 * Math.PI * freq * t) + 0.35 * Math.sin(2 * Math.PI * freq * 2 * t)) / 1.35
+            data.putShort((v * env * att * vol * 32767).toInt().toShort())
+        }
+        val pcm = data.array()
+        val out = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN)
+        out.put("RIFF".toByteArray())
+        out.putInt(36 + pcm.size)
+        out.put("WAVE".toByteArray())
+        out.put("fmt ".toByteArray())
+        out.putInt(16)
+        out.putShort(1.toShort())
+        out.putShort(1.toShort())
+        out.putInt(sr)
+        out.putInt(sr * 2)
+        out.putShort(2.toShort())
+        out.putShort(16.toShort())
+        out.put("data".toByteArray())
+        out.putInt(pcm.size)
+        out.put(pcm)
+        return out.array()
+    }
+
+    private fun click(fn: Boolean) {
+        if (!soundOn) return
+        sp?.play(if (fn) sFn else sKey, 0.6f, 0.6f, 1, 0, 1f)
+    }
+
+    private fun toggleSound() {
+        soundOn = !soundOn
+        prefs.edit().putBoolean("sound", soundOn).apply()
+        updateSoundBtn()
+        if (soundOn) click(false)
+    }
+
+    private fun updateSoundBtn() {
+        if (!::soundBtn.isInitialized) return
+        soundBtn.text = if (soundOn) "🔊" else "🔇"
     }
 
     // ---------------------------------------------------------------
@@ -282,16 +615,32 @@ class KeyboardService : InputMethodService() {
         )
     }
 
-    private fun setBg(b: Button, color: String) {
-        b.background = GradientDrawable().apply {
-            setColor(Color.parseColor(color))
-            cornerRadius = dp(6).toFloat()
+    private fun rect(color: Int, radiusDp: Int = 10): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+    }
+
+    private fun lighten(c: Int): Int {
+        val f = 0.22f
+        val r = Color.red(c) + ((255 - Color.red(c)) * f).toInt()
+        val g = Color.green(c) + ((255 - Color.green(c)) * f).toInt()
+        val b = Color.blue(c) + ((255 - Color.blue(c)) * f).toInt()
+        return Color.rgb(r, g, b)
+    }
+
+    private fun bgDrawable(color: Int, radiusDp: Int = 10): StateListDrawable =
+        StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), rect(lighten(color), radiusDp))
+            addState(intArrayOf(), rect(color, radiusDp))
         }
+
+    private fun setBg(b: Button, color: Int) {
+        b.background = bgDrawable(color)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun repeatKey(label: String, weight: Float, onTick: () -> Unit): Button {
-        val b = key(label, weight) {}
+        val b = key(label, weight, 18f, cFn, 40, cFnText, true) {}
         val runner = object : Runnable {
             override fun run() {
                 onTick()
@@ -302,12 +651,15 @@ class KeyboardService : InputMethodService() {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(50).start()
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    click(true)
                     onTick()
                     handler.postDelayed(runner, 400)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
                     handler.removeCallbacks(runner)
                 }
             }
@@ -316,26 +668,40 @@ class KeyboardService : InputMethodService() {
         return b
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun key(
         label: String,
         weight: Float = 1f,
-        size: Float = 17f,
-        bg: String = "#3C4043",
+        size: Float = 18f,
+        bg: Int = cKey,
         h: Int = 40,
+        tc: Int = cText,
+        fn: Boolean = false,
         onClick: () -> Unit
     ): Button = Button(this).apply {
         text = label
         textSize = size
         isAllCaps = false
-        setTextColor(Color.WHITE)
+        setTextColor(tc)
         minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
         setPadding(0, 0, 0, 0)
-        setBg(this, bg)
+        stateListAnimator = null
+        background = bgDrawable(bg)
         layoutParams = LinearLayout.LayoutParams(0, dp(h), weight).apply {
-            setMargins(dp(1), dp(1), dp(1), dp(1))
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        }
+        setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN ->
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(50).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+            }
+            false
         }
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            click(fn)
             onClick()
         }
     }
