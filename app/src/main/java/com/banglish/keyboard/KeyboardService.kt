@@ -676,14 +676,9 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun initTts() {
-        tts = TextToSpeech(this, object : TextToSpeech.OnInitListener {
-            override fun onInit(status: Int) {
-                ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) {
-                    ttsLangTag = tts?.language?.toLanguageTag()
-                }
-            }
-        })
+        tts = TextToSpeech(this) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+        }
     }
 
     private val voiceLangTag: String
@@ -691,15 +686,16 @@ class KeyboardService : InputMethodService() {
 
     private fun speak(text: String, lang: String) {
         if (text.isBlank()) return
-        if (!ttsReady || tts == null) {
+        val engine = tts
+        if (!ttsReady || engine == null) {
             toast("স্পিচ সার্ভিস প্রস্তুত নেই")
             return
         }
         if (ttsLangTag != lang) {
-            tts?.setLanguage(Locale(lang))
+            engine.setLanguage(Locale(lang))
             ttsLangTag = lang
         }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
     }
 
     private fun speakBoxText() {
