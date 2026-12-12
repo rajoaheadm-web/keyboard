@@ -691,19 +691,34 @@ class KeyboardService : InputMethodService() {
             toast("স্পিচ সার্ভিস প্রস্তুত নেই")
             return
         }
+        // Set language if it changed (and exists on device); fall back silently otherwise.
         if (ttsLangTag != lang) {
-            engine.setLanguage(Locale(lang))
-            ttsLangTag = lang
+            val result = engine.setLanguage(Locale(lang))
+            ttsLangTag = if (result == Locale(lang)) lang else null
+        } else if (ttsLangTag == null) {
+            // Nothing explicitly set; try once.
+            val result = engine.setLanguage(Locale(lang))
+            if (result == Locale(lang)) ttsLangTag = lang
         }
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
     }
 
     private fun speakBoxText() {
-        speak(boxText(), voiceLangTag)
+        val txt = boxText()
+        if (txt.isBlank()) {
+            toast("কিছু লিখুন, তারপর শুনুন")
+        } else {
+            speak(txt, voiceLangTag)
+        }
     }
 
     private fun speakTranslation() {
-        speak(lastResult, targetCode)
+        val result = lastResult
+        if (result.isBlank()) {
+            toast("কোনো অনুবাদ নেই")
+        } else {
+            speak(result, targetCode)
+        }
     }
 
     private fun wav(freq: Double, ms: Int, vol: Double): ByteArray {
