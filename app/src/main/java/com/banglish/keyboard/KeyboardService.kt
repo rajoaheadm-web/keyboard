@@ -24,6 +24,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -88,6 +90,11 @@ class KeyboardService : InputMethodService() {
     private var sFn = 0
     private var soundOn = true
 
+    // TTS (text-to-speech)
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsLangTag: String? = null
+
     // translate
     private var targetCode = "bn"
     private var lastSource = ""
@@ -136,6 +143,7 @@ class KeyboardService : InputMethodService() {
         soundOn = prefs.getBoolean("sound", true)
         targetCode = prefs.getString("target", "bn") ?: "bn"
         initSound()
+        initTts()
     }
 
     override fun onCreateInputView(): View {
@@ -161,6 +169,10 @@ class KeyboardService : InputMethodService() {
         soundBtn = key("", 0.8f, 14f, cGray, 36, Color.WHITE, true) { toggleSound() }
         bar.addView(soundBtn)
         root.addView(bar)
+
+        // top toolbar speaker: short-tap speaks box text, long-press toggles key-press sound
+        soundBtn.setOnClickListener { speakBoxText() }
+        soundBtn.setOnLongClickListener { toggleSound(); true }
 
         keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(keys)
@@ -205,6 +217,7 @@ class KeyboardService : InputMethodService() {
 
         val pr4 = row()
         pr4.addView(key("✓ বসাও", 1f, 15f, cGreen, 40, Color.WHITE, true) { insertResult() })
+        pr4.addView(key("🔊 শুনুন", 1f, 15f, cAccent, 40, Color.WHITE, true) { speakTranslation() })
         panel.addView(pr4)
         root.addView(panel)
 
@@ -638,6 +651,8 @@ class KeyboardService : InputMethodService() {
         stopVoiceCompletely()
         sp?.release()
         sp = null
+        tts?.release()
+        tts = null
         super.onDestroy()
     }
 
@@ -658,6 +673,39 @@ class KeyboardService : InputMethodService() {
         } catch (e: Exception) {
             sp = null
         }
+    }
+
+    private fun initTts() {
+        tts = TextToSpeech(this) { status ->
+            ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+            if (ttsReady) {
+                ttsLangTag = tts?.language?.toLanguageTag()
+            }
+        }
+    }
+
+    private val voiceLangTag: String
+        get() = if (bangla) "bn" else "en"
+
+    private fun speak(text: String, lang: String) {
+        if (text.isBlank()) return
+        if (!ttsReady || tts == null) {
+            toast("স্পিচ সার্ভিস প্রস্তুত নেই")
+            return
+        }
+        if (ttsLangTag != lang) {
+            tts?.setLanguage(Locale(lang))
+            ttsLangTag = lang
+        }
+        tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null)
+    }
+
+    private fun speakBoxText() {
+        speak(boxText(), voiceLangTag)
+    }
+
+    private fun speakTranslation() {
+        speak(lastResult, targetCode)
     }
 
     private fun wav(freq: Double, ms: Int, vol: Double): ByteArray {
@@ -736,7 +784,6 @@ class KeyboardService : InputMethodService() {
         pagePickerOpen = false
         if (::pagePickerPanel.isInitialized) pagePickerPanel.visibility = View.GONE
         if (::panel.isInitialized) panel.visibility = View.GONE
-        panel.visibility = View.GONE
         keys.visibility = View.GONE
         emojiPanel.visibility = View.VISIBLE
         emojiCat = if (recentList().isEmpty()) 1 else 0
