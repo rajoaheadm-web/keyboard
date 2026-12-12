@@ -74,8 +74,9 @@ class KeyboardService : InputMethodService() {
     private lateinit var resultView: TextView
     private lateinit var micBtn: Button
     private lateinit var transBtn: Button
-    private lateinit var soundBtn: Button
     private lateinit var speakBarBtn: Button
+    private lateinit var bnToEnBtn: Button
+    private lateinit var enToBnBtn: Button
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("kb", Context.MODE_PRIVATE) }
@@ -248,7 +249,6 @@ class KeyboardService : InputMethodService() {
         val availability = engine.isLanguageAvailable(locale)
 
         if (availability == TextToSpeech.LANG_MISSING_DATA || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // বাংলা না পেলে ডিফল্ট/ইংরেজি ফFallback চেষ্টা
             val fallback = Locale.forLanguageTag("bn-BD")
             if (locale != fallback && engine.isLanguageAvailable(fallback) >= TextToSpeech.LANG_AVAILABLE) {
                 engine.language = fallback
@@ -290,6 +290,20 @@ class KeyboardService : InputMethodService() {
         }
     }
 
+    private fun updateConvertBtns() {
+        if (::bnToEnBtn.isInitialized) {
+            bnToEnBtn.alpha = 1.0f
+            bnToEnBtn.isEnabled = true
+        }
+        if (::enToBnBtn.isInitialized) {
+            // ইংরেজি (EN) মোডে থাকলে Banglish→বাংলা বাটন আধা হয়ে যাবে, বাংলা মোডে থাকলে স্বাভাবিক হবে
+            val active = bangla
+            enToBnBtn.alpha = if (active) 1.0f else 0.42f
+            enToBnBtn.isEnabled = active
+            setBg(enToBnBtn, if (active) cAccent else cGray)
+        }
+    }
+
     override fun onCreateInputView(): View {
         panelOpen = false
         val root = LinearLayout(this).apply {
@@ -300,24 +314,33 @@ class KeyboardService : InputMethodService() {
             setPadding(dp(3), dp(4), dp(3), dp(5))
         }
 
-        // top toolbar
+        // top toolbar (সুন্দরভাবে সাজানো ও সব বাটন এক সারিতে ফিট করা)
         val bar = row()
-        bar.addView(key("বাংলা→Banglish", 1.8f, 11f, cAccent, 36, Color.WHITE, true) { convert(true) })
-        bar.addView(key("Banglish→বাংলা", 1.8f, 11f, cAccent, 36, Color.WHITE, true) { convert(false) })
-        micBtn = key("", 1.15f, 11.5f, cGreen, 36, Color.WHITE, true) { toggleVoice() }
+        bnToEnBtn = key("বাংলা→Banglish", 1.75f, 10.5f, cAccent, 36, Color.WHITE, true) {
+            convert(true)
+        }.apply { maxLines = 1 }
+        bar.addView(bnToEnBtn)
+
+        enToBnBtn = key("Banglish→বাংলা", 1.75f, 10.5f, cAccent, 36, Color.WHITE, true) {
+            if (bangla) convert(false) else toast("বাংলা মোডে গিয়ে চাপুন")
+        }.apply { maxLines = 1 }
+        bar.addView(enToBnBtn)
+
+        micBtn = key("", 1.25f, 11f, cGreen, 36, Color.WHITE, true) { toggleVoice() }.apply { maxLines = 1 }
         bar.addView(micBtn)
-        speakBarBtn = key("🔊", 0.85f, 14f, cGray, 36, Color.WHITE, true) {
+
+        speakBarBtn = key("🔊", 0.85f, 13.5f, cGray, 36, Color.WHITE, true) {
             val textToRead = if (panelOpen && lastResult.isNotBlank()) lastResult else boxText()
             val langToRead = if (panelOpen && lastResult.isNotBlank()) targetCode else if (bangla) "bn" else "en"
             speakText(textToRead, langToRead)
         }
         bar.addView(speakBarBtn)
-        transBtn = key("🌐", 0.9f, 14f, cGray, 36, Color.WHITE, true) {
+
+        transBtn = key("🌐", 0.85f, 13.5f, cGray, 36, Color.WHITE, true) {
             if (panelOpen) closePanel() else openPanel()
         }
         bar.addView(transBtn)
-        soundBtn = key("", 0.8f, 14f, cGray, 36, Color.WHITE, true) { toggleSound() }
-        bar.addView(soundBtn)
+
         root.addView(bar)
 
         keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -424,9 +447,9 @@ class KeyboardService : InputMethodService() {
 
         render()
         updateMic()
-        updateSoundBtn()
         updateTransBtn()
         updateSpeakBtns()
+        updateConvertBtns()
         return root
     }
 
@@ -485,6 +508,7 @@ class KeyboardService : InputMethodService() {
         bottom.addView(key("⏎", 1.4f, 18f, cAccent, 40, Color.WHITE, true) { enter() })
         keys.addView(bottom)
         updateMic()
+        updateConvertBtns()
     }
 
     // ---------------------------------------------------------------
@@ -852,18 +876,6 @@ class KeyboardService : InputMethodService() {
     private fun click(fn: Boolean) {
         if (!soundOn) return
         sp?.play(if (fn) sFn else sKey, 0.6f, 0.6f, 1, 0, 1f)
-    }
-
-    private fun toggleSound() {
-        soundOn = !soundOn
-        prefs.edit().putBoolean("sound", soundOn).apply()
-        updateSoundBtn()
-        if (soundOn) click(false)
-    }
-
-    private fun updateSoundBtn() {
-        if (!::soundBtn.isInitialized) return
-        soundBtn.text = if (soundOn) "🔊" else "🔇"
     }
 
     // ---------------------------------------------------------------
