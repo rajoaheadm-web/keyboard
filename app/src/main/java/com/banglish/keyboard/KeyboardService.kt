@@ -676,12 +676,14 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun initTts() {
-        tts = TextToSpeech(this) { status ->
-            ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
-            if (ttsReady) {
-                ttsLangTag = tts?.language?.toLanguageTag()
+        tts = TextToSpeech(this, object : TextToSpeech.OnInitListener {
+            override fun onInit(status: Int) {
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (ttsReady) {
+                    ttsLangTag = tts?.language?.toLanguageTag()
+                }
             }
-        }
+        })
     }
 
     private val voiceLangTag: String
@@ -697,7 +699,7 @@ class KeyboardService : InputMethodService() {
             tts?.setLanguage(Locale(lang))
             ttsLangTag = lang
         }
-        tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null)
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
     }
 
     private fun speakBoxText() {
