@@ -27,6 +27,15 @@ object Transliterator {
         '\u0982' to "ng", '\u0983' to "h", '\u0981' to "", '\u09BC' to ""
     )
 
+    // বিশেষ শব্দ ও যুক্তাক্ষর ম্যাপিং (বাংলা -> Banglish)
+    private val bnWordDict: Map<String, String> = mapOf(
+        "আত্মবিশ্বাস" to "attmobishwas",
+        "আত্মবিশ্বাসী" to "attmobishwashi",
+        "আত্মসম্মান" to "attmoshomman",
+        "আত্মহত্যা" to "attmohatta",
+        "আত্মা" to "attma"
+    )
+
     private class Unit(
         val base: String,
         val vowel: String?,
@@ -43,6 +52,7 @@ object Transliterator {
         .replace("\u09A2\u09BC", "\u09DD")
         .replace("\u09C7\u09BE", "\u09CB")
         .replace("\u09C7\u09D7", "\u09CC")
+        .replace("ত\u09CDম", "ত্ত্ম")
 
     fun toBanglish(text: String): String {
         val converted = Regex("[\u0980-\u09E3]+").replace(normalize(text)) { convertWord(it.value) }
@@ -58,6 +68,8 @@ object Transliterator {
     }
 
     private fun convertWord(w: String): String {
+        bnWordDict[w]?.let { return it }
+
         val units = ArrayList<Unit>()
         var i = 0
         while (i < w.length) {
@@ -74,7 +86,7 @@ object Transliterator {
                 while (i + 1 < w.length && w[i] == '\u09CD' && consMap.containsKey(w[i + 1])) {
                     val n = w[i + 1]
                     conj = true
-                    if (n == '\u09AF') {                       // য-ফলা
+                    if (n == '\u09AF') {                          // য-ফলা
                         ya = true
                         if (last == "r") {
                             sb.append("j"); last = "j"          // র্য -> rj
@@ -83,7 +95,7 @@ object Transliterator {
                         } else {
                             sb.append(last)                     // ত্য -> tt
                         }
-                    } else if (n == '\u09AC') {                // ব-ফলা
+                    } else if (n == '\u09AC') {                 // ব-ফলা
                         ya = true
                         if (last == "t") {
                             sb.append("t")                      // ত্ব -> tt
@@ -175,7 +187,14 @@ object Transliterator {
         "tomake" to "তোমাকে", "tomar" to "তোমার", "tomra" to "তোমরা",
         "tomader" to "তোমাদের", "tomay" to "তোমায়", "kothay" to "কোথায়",
         "kono" to "কোনো", "ora" to "ওরা", "ota" to "ওটা", "ore" to "ওরে",
-        "oke" to "ওকে", "ok" to "ওকে"
+        "oke" to "ওকে", "ok" to "ওকে",
+        "attmobishwas" to "আত্মবিশ্বাস",
+        "atmabishwas" to "আত্মবিশ্বাস",
+        "atmbishwas" to "আত্মবিশ্বাস",
+        "attmobishwashi" to "আত্মবিশ্বাসী",
+        "attmoshomman" to "আত্মসম্মান",
+        "attmohatta" to "আত্মহত্যা",
+        "attma" to "আত্মা"
     )
 
     private fun isConj(a: String, b: String): Boolean =
@@ -226,7 +245,7 @@ object Transliterator {
                             if (!lc) out.append("ো")
                             state = 0
                         } else {
-                            state = 2                        // inherent vowel, write nothing
+                            state = 2                          // inherent vowel, write nothing
                         }
                     } else if (state == 0 && i == 0) {
                         val nx = w.getOrNull(1)?.lowercaseChar()
