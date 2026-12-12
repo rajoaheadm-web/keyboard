@@ -177,12 +177,11 @@ class KeyboardService : InputMethodService() {
 
         resultView = TextView(this).apply {
             textSize = 16f
-            setTextColor(cText)
+            setTextColor(cFnText)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rect(cFn, 10)
             movementMethod = ScrollingMovementMethod()
             text = "যা অনুবাদ করতে চান: লিখে \"লেখা অনুবাদ\" চাপুন, অথবা মেসেজ কপি করে \"কপি করা\" চাপুন।"
-            setTextColor(cFnText)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
