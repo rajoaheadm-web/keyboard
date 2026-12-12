@@ -27,7 +27,7 @@ object Transliterator {
         '\u0982' to "ng", '\u0983' to "h", '\u0981' to "", '\u09BC' to ""
     )
 
-    // বিশেষ শব্দ ও যুক্তাক্ষর ম্যাপিং (বাংলা -> Banglish)
+    // বিশেষ শব্দ ম্যাপিং (বাংলা -> Banglish)
     private val bnWordDict: Map<String, String> = mapOf(
         "আত্মবিশ্বাস" to "attmobishwas",
         "আত্মবিশ্বাসী" to "attmobishwashi",
@@ -47,6 +47,8 @@ object Transliterator {
     }
 
     private fun normalize(t: String): String = t
+        .replace("\u200C", "")
+        .replace("\u200D", "")
         .replace("\u09AF\u09BC", "\u09DF")
         .replace("\u09A1\u09BC", "\u09DC")
         .replace("\u09A2\u09BC", "\u09DD")
@@ -167,7 +169,7 @@ object Transliterator {
         "T" to "ট", "D" to "ড", "N" to "ণ",
         "k" to "ক", "g" to "গ", "c" to "চ", "j" to "জ", "t" to "ত", "d" to "দ", "n" to "ন",
         "p" to "প", "f" to "ফ", "b" to "ব", "v" to "ভ", "m" to "ম", "y" to "Y", "r" to "র",
-        "l" to "ল", "s" to "স", "h" to "হ", "z" to "জ", "q" to "ক"
+        "l" to "ল", "s" to "স", "h" to "হ", "z" to "জ", "q" to "ক", "w" to "ব"
     )
     private val vowelTokens = listOf("oi", "ou", "ee", "oo", "a", "e", "i", "o", "u")
     private val independent = mapOf(
@@ -206,17 +208,21 @@ object Transliterator {
         return j < 0 || s[j] in ".!?\n\r\u0964"
     }
 
-    fun toBangla(s: String): String =
-        Regex("[A-Za-z]+").replace(s) { m ->
+    fun toBangla(s: String): String {
+        val cleanedInput = s.replace("\u200C", "").replace("\u200D", "")
+        return Regex("[A-Za-z]+").replace(cleanedInput) { m ->
             val w = m.value
-            // English names / acronyms (Google, OK) stay as they are
+            val lower = w.lowercase()
+            dict[lower]?.let { return@replace it }
+
             val keep = w.length >= 2 && (
                 w.all { it.isUpperCase() } ||
-                    (!sentenceStart(s, m.range.first) && w[0].isUpperCase() &&
+                    (!sentenceStart(cleanedInput, m.range.first) && w[0].isUpperCase() &&
                         w.drop(1).all { it.isLowerCase() })
                 )
-            if (keep) w else (dict[w.lowercase()] ?: convertRun(w))
+            if (keep) w else convertRun(w)
         }
+    }
 
     private fun convertRun(w: String): String {
         val out = StringBuilder()
