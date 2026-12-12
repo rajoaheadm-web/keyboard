@@ -18,7 +18,10 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.method.ScrollingMovementMethod
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -37,6 +40,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 
 class KeyboardService : InputMethodService() {
 
@@ -71,14 +75,22 @@ class KeyboardService : InputMethodService() {
     private lateinit var micBtn: Button
     private lateinit var transBtn: Button
     private lateinit var soundBtn: Button
+    private lateinit var speakBarBtn: Button
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("kb", Context.MODE_PRIVATE) }
 
-    // voice
+    // voice typing
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private val voiceLang: String get() = if (bangla) "bn-BD" else "en-US"
+
+    // text-to-speech (মুখে পড়ে শোনানো)
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var speaking = false
+    private var pendingSpeakText: String? = null
+    private var pendingSpeakLang: String? = null
 
     // sound
     private var sp: SoundPool? = null
@@ -122,6 +134,160 @@ class KeyboardService : InputMethodService() {
         soundOn = prefs.getBoolean("sound", true)
         targetCode = prefs.getString("target", "bn") ?: "bn"
         initSound()
+        initTts()
+    }
+
+    private fun initTts() {
+        try {
+            tts = TextToSpeech(this) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            handler.post {
+                                speaking = true
+                                updateSpeakBtns()
+                            }
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            handler.post {
+                                speaking = false
+                                updateSpeakBtns()
+                            }
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            handler.post {
+                                speaking = false
+                                updateSpeakBtns()
+                                toast("পড়তে সমস্যা হয়েছে")
+                            }
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            handler.post {
+                                speaking = false
+                                updateSpeakBtns()
+                                toast("ভয়েস প্লে করা যায়নি ($errorCode)")
+                            }
+                        }
+                    })
+
+                    val queuedText = pendingSpeakText
+                    val queuedLang = pendingSpeakLang
+                    pendingSpeakText = null
+                    pendingSpeakLang = null
+                    if (!queuedText.isNullOrBlank()) {
+                        speakText(queuedText, queuedLang)
+                    }
+                } else {
+                    ttsReady = false
+                    toast("এই ফোনে টেক্সট-টু-স্পিচ চালু করা যায়নি")
+                }
+            }
+        } catch (e: Exception) {
+            ttsReady = false
+            toast("ভয়েস ইঞ্জিন চালু করতে সমস্যা হয়েছে")
+        }
+    }
+
+    private fun resolveLocale(langCode: String?): Locale {
+        val code = (langCode ?: "").lowercase(Locale.ROOT)
+        return when {
+            code.startsWith("bn") -> Locale.forLanguageTag("bn-BD")
+            code.startsWith("hi") -> Locale.forLanguageTag("hi-IN")
+            code.startsWith("ur") -> Locale.forLanguageTag("ur-PK")
+            code.startsWith("ar") -> Locale.forLanguageTag("ar-SA")
+            code.startsWith("es") -> Locale.forLanguageTag("es-ES")
+            code.startsWith("fr") -> Locale.forLanguageTag("fr-FR")
+            code.startsWith("de") -> Locale.forLanguageTag("de-DE")
+            code.startsWith("pt") -> Locale.forLanguageTag("pt-BR")
+            code.startsWith("ru") -> Locale.forLanguageTag("ru-RU")
+            code.startsWith("zh") -> Locale.forLanguageTag("zh-CN")
+            code.startsWith("ja") -> Locale.forLanguageTag("ja-JP")
+            code.startsWith("ko") -> Locale.forLanguageTag("ko-KR")
+            code.startsWith("tr") -> Locale.forLanguageTag("tr-TR")
+            code.startsWith("id") -> Locale.forLanguageTag("id-ID")
+            code.startsWith("ms") -> Locale.forLanguageTag("ms-MY")
+            code.startsWith("it") -> Locale.forLanguageTag("it-IT")
+            code.startsWith("ta") -> Locale.forLanguageTag("ta-IN")
+            code.startsWith("pa") -> Locale.forLanguageTag("pa-IN")
+            code.startsWith("ne") -> Locale.forLanguageTag("ne-NP")
+            code.startsWith("th") -> Locale.forLanguageTag("th-TH")
+            code.startsWith("vi") -> Locale.forLanguageTag("vi-VN")
+            code.startsWith("fa") -> Locale.forLanguageTag("fa-IR")
+            code.startsWith("en") -> Locale.forLanguageTag("en-US")
+            else -> if (bangla) Locale.forLanguageTag("bn-BD") else Locale.forLanguageTag("en-US")
+        }
+    }
+
+    private fun speakText(rawText: String, langCode: String? = null) {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) {
+            toast("পড়ার মতো কোনো লেখা নেই")
+            return
+        }
+
+        if (speaking) {
+            stopSpeaking()
+            return
+        }
+
+        if (!ttsReady || tts == null) {
+            pendingSpeakText = clean
+            pendingSpeakLang = langCode
+            toast("ভয়েস প্রস্তুত হচ্ছে…")
+            if (tts == null) initTts()
+            return
+        }
+
+        val engine = tts ?: return
+        val locale = resolveLocale(langCode)
+        val availability = engine.isLanguageAvailable(locale)
+
+        if (availability == TextToSpeech.LANG_MISSING_DATA || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
+            // বাংলা না পেলে ডিফল্ট/ইংরেজি ফFallback চেষ্টা
+            val fallback = Locale.forLanguageTag("bn-BD")
+            if (locale != fallback && engine.isLanguageAvailable(fallback) >= TextToSpeech.LANG_AVAILABLE) {
+                engine.language = fallback
+            } else {
+                toast("এই ভাষার ভয়েস ডেটা ফোনে ইনস্টল করা নেই")
+                return
+            }
+        } else {
+            engine.language = locale
+        }
+
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        speaking = true
+        updateSpeakBtns()
+
+        val result = engine.speak(clean, TextToSpeech.QUEUE_FLUSH, params, "kb_tts_${System.currentTimeMillis()}")
+        if (result == TextToSpeech.ERROR) {
+            speaking = false
+            updateSpeakBtns()
+            toast("লেখাটি মুখে বলা যাচ্ছে না")
+        }
+    }
+
+    private fun stopSpeaking() {
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+        speaking = false
+        updateSpeakBtns()
+    }
+
+    private fun updateSpeakBtns() {
+        if (::speakBarBtn.isInitialized) {
+            speakBarBtn.text = if (speaking) "⏹" else "🔊"
+            setBg(speakBarBtn, if (speaking) cRed else cGray)
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -136,11 +302,17 @@ class KeyboardService : InputMethodService() {
 
         // top toolbar
         val bar = row()
-        bar.addView(key("বাংলা→Banglish", 2f, 11.5f, cAccent, 36, Color.WHITE, true) { convert(true) })
-        bar.addView(key("Banglish→বাংলা", 2f, 11.5f, cAccent, 36, Color.WHITE, true) { convert(false) })
-        micBtn = key("", 1.3f, 12f, cGreen, 36, Color.WHITE, true) { toggleVoice() }
+        bar.addView(key("বাংলা→Banglish", 1.8f, 11f, cAccent, 36, Color.WHITE, true) { convert(true) })
+        bar.addView(key("Banglish→বাংলা", 1.8f, 11f, cAccent, 36, Color.WHITE, true) { convert(false) })
+        micBtn = key("", 1.15f, 11.5f, cGreen, 36, Color.WHITE, true) { toggleVoice() }
         bar.addView(micBtn)
-        transBtn = key("🌐", 1.0f, 14f, cGray, 36, Color.WHITE, true) {
+        speakBarBtn = key("🔊", 0.85f, 14f, cGray, 36, Color.WHITE, true) {
+            val textToRead = if (panelOpen && lastResult.isNotBlank()) lastResult else boxText()
+            val langToRead = if (panelOpen && lastResult.isNotBlank()) targetCode else if (bangla) "bn" else "en"
+            speakText(textToRead, langToRead)
+        }
+        bar.addView(speakBarBtn)
+        transBtn = key("🌐", 0.9f, 14f, cGray, 36, Color.WHITE, true) {
             if (panelOpen) closePanel() else openPanel()
         }
         bar.addView(transBtn)
@@ -175,18 +347,49 @@ class KeyboardService : InputMethodService() {
         panel.addView(hs)
         buildChips()
 
-        resultView = TextView(this).apply {
-            textSize = 16f
-            setTextColor(cFnText)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+        // বক্সের ভেতরে লেখার পাশাপাশি ভয়েস অপশন
+        val boxContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = rect(cFn, 10)
-            movementMethod = ScrollingMovementMethod()
-            text = "যা অনুবাদ করতে চান: লিখে \"লেখা অনুবাদ\" চাপুন, অথবা মেসেজ কপি করে \"কপি করা\" চাপুন।"
+            setPadding(dp(10), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
         }
-        panel.addView(resultView)
+
+        resultView = TextView(this).apply {
+            textSize = 15.5f
+            setTextColor(cFnText)
+            movementMethod = ScrollingMovementMethod()
+            text = "যা অনুবাদ করতে চান: লিখে \"লেখা অনুবাদ\" চাপুন, অথবা মেসেজ কপি করে \"কপি করা\" চাপুন।"
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            ).apply { setMargins(0, 0, dp(8), 0) }
+        }
+        boxContainer.addView(resultView)
+
+        val boxVoiceBtn = Button(this).apply {
+            text = "🔊"
+            textSize = 16f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            setPadding(dp(10), 0, dp(10), 0)
+            stateListAnimator = null
+            background = bgDrawable(cAccent, 10)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)
+            )
+            setOnClickListener {
+                click(true)
+                val targetSpoken = if (lastResult.isNotBlank()) lastResult else boxText()
+                val spokenLang = if (lastResult.isNotBlank()) targetCode else if (bangla) "bn" else "en"
+                speakText(targetSpoken, spokenLang)
+            }
+        }
+        boxContainer.addView(boxVoiceBtn)
+        panel.addView(boxContainer)
 
         val pr4 = row()
         pr4.addView(key("✓ বসাও", 1f, 15f, cGreen, 40, Color.WHITE, true) { insertResult() })
@@ -223,6 +426,7 @@ class KeyboardService : InputMethodService() {
         updateMic()
         updateSoundBtn()
         updateTransBtn()
+        updateSpeakBtns()
         return root
     }
 
@@ -491,6 +695,7 @@ class KeyboardService : InputMethodService() {
     // ---------------------------------------------------------------
     // voice typing
     private fun toggleVoice() {
+        stopSpeaking()
         if (listening) {
             recognizer?.stopListening()
             return
@@ -578,11 +783,18 @@ class KeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         stopVoiceCompletely()
+        stopSpeaking()
         super.onFinishInputView(finishingInput)
     }
 
     override fun onDestroy() {
         stopVoiceCompletely()
+        stopSpeaking()
+        try {
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
         sp?.release()
         sp = null
         super.onDestroy()
