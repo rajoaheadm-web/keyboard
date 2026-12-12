@@ -115,6 +115,18 @@ class KeyboardService : InputMethodService() {
         listOf("া", "ি", "ী", "ু", "ূ", "ৃ", "ে", "ৈ", "ো", "ৌ", "্"),
         listOf("।", ",", "?", "!", "'", "\"", "-", "(", ")", ":", ";")
     )
+    // Bangla numbers & common symbols page (?১২৩)
+    private val bnNumbers = listOf(
+        listOf("১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯", "০"),
+        listOf("@", "#", "৳", "_", "&", "-", "+", "(", ")", "/"),
+        listOf("=", "*", "\"", "'", ":", ";", "!", "?")
+    )
+    // Special & math symbols page (=|\<)
+    private val bnSpecial = listOf(
+        listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "Δ"),
+        listOf("£", "€", "$", "₹", "^", "°", "=", "{", "}", "\\"),
+        listOf("%", "©", "®", "™", "✓", "[", "]")
+    )
 
     // ---------------------------------------------------------------
     override fun onCreate() {
@@ -238,7 +250,13 @@ class KeyboardService : InputMethodService() {
     private fun render() {
         keys.removeAllViews()
         if (bangla) {
-            val rows = if (bnPage == 0) bnConsonants else bnVowels
+            val rows = when (bnPage) {
+                0 -> bnConsonants
+                1 -> bnVowels
+                2 -> bnNumbers
+                3 -> bnSpecial
+                else -> bnConsonants
+            }
             for (r in rows) {
                 val row = row()
                 for (s in r) row.addView(key(label(s), 1f, 18f) { commit(s) })
@@ -269,8 +287,22 @@ class KeyboardService : InputMethodService() {
             bangla = !bangla; shift = false; render()
         })
         if (bangla) {
-            bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f, cFn, 40, cFnText, true) {
-                bnPage = if (bnPage == 0) 1 else 0; render()
+            val pageLabel = when (bnPage) {
+                0 -> "অআ"
+                1 -> "কখ"
+                2 -> "?১২৩"
+                3 -> "=|<"
+                else -> "?১২৩"
+            }
+            val nextPage = when (bnPage) {
+                0 -> 1
+                1 -> 2
+                2 -> 3
+                3 -> 0
+                else -> 0
+            }
+            bottom.addView(key(pageLabel, 1.4f, 15f, cFn, 40, cFnText, true) {
+                bnPage = nextPage; render()
             }.also { b -> b.setOnLongClickListener { openEmoji(); true } })
         } else {
             bottom.addView(key(",", 1f, 18f, cFn, 40, cFnText, true) { commit(",") }
@@ -278,7 +310,13 @@ class KeyboardService : InputMethodService() {
         }
         bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
         bottom.addView(key(".", 1f, 18f, cFn, 40, cFnText, true) { commit(".") })
-        bottom.addView(repeatKey("⌫", 1.4f) { backspace() })
+
+        // Add backspace with different weight on pages 2 and 3 to make room for navigation
+        if (bangla && (bnPage == 2 || bnPage == 3)) {
+            bottom.addView(repeatKey("⌫", 1.0f) { backspace() })
+        } else {
+            bottom.addView(repeatKey("⌫", 1.4f) { backspace() })
+        }
         bottom.addView(key("⏎", 1.4f, 18f, cAccent, 40, Color.WHITE, true) { enter() })
         keys.addView(bottom)
         updateMic()
