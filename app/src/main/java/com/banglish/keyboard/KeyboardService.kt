@@ -62,10 +62,12 @@ class KeyboardService : InputMethodService() {
     private lateinit var panel: LinearLayout
     private lateinit var chipRow: LinearLayout
     private lateinit var emojiPanel: LinearLayout
+    private lateinit var pagePickerPanel: LinearLayout
     private lateinit var emojiTabs: LinearLayout
     private lateinit var emojiGrid: LinearLayout
     private lateinit var emojiScroll: ScrollView
     private var emojiOpen = false
+    private var pagePickerOpen = false
     private var emojiCat = 1
     private lateinit var resultView: TextView
     private lateinit var micBtn: Button
@@ -232,6 +234,15 @@ class KeyboardService : InputMethodService() {
         emojiPanel.addView(eb)
         root.addView(emojiPanel)
 
+        pagePickerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(214)
+            )
+        }
+        root.addView(pagePickerPanel)
+
         render()
         updateMic()
         updateSoundBtn()
@@ -243,6 +254,7 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         if (!restarting && ::panel.isInitialized && panelOpen) closePanel()
         if (!restarting && ::emojiPanel.isInitialized && emojiOpen) closeEmoji()
+        if (!restarting && ::pagePickerPanel.isInitialized && pagePickerOpen) closePagePicker()
     }
 
     // ---------------------------------------------------------------
@@ -303,10 +315,10 @@ class KeyboardService : InputMethodService() {
             }
             bottom.addView(key(pageLabel, 1.4f, 15f, cFn, 40, cFnText, true) {
                 bnPage = nextPage; render()
-            }.also { b -> b.setOnLongClickListener { openEmoji(); true } })
+            }.also { b -> b.setOnLongClickListener { showPagePicker(); true } })
         } else {
             bottom.addView(key(",", 1f, 18f, cFn, 40, cFnText, true) { commit(",") }
-                .also { b -> b.setOnLongClickListener { openEmoji(); true } })
+                .also { b -> b.setOnLongClickListener { showPagePicker(); true } })
         }
         bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
         bottom.addView(key(".", 1f, 18f, cFn, 40, cFnText, true) { commit(".") })
@@ -368,6 +380,8 @@ class KeyboardService : InputMethodService() {
     private fun openPanel() {
         panelOpen = true
         emojiOpen = false
+        pagePickerOpen = false
+        if (::pagePickerPanel.isInitialized) pagePickerPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
         keys.visibility = View.GONE
         panel.visibility = View.VISIBLE
@@ -719,6 +733,9 @@ class KeyboardService : InputMethodService() {
     private fun openEmoji() {
         emojiOpen = true
         panelOpen = false
+        pagePickerOpen = false
+        if (::pagePickerPanel.isInitialized) pagePickerPanel.visibility = View.GONE
+        if (::panel.isInitialized) panel.visibility = View.GONE
         panel.visibility = View.GONE
         keys.visibility = View.GONE
         emojiPanel.visibility = View.VISIBLE
@@ -733,6 +750,68 @@ class KeyboardService : InputMethodService() {
         emojiPanel.visibility = View.GONE
         keys.visibility = View.VISIBLE
     }
+
+    private fun showPagePicker() {
+        panelOpen = false
+        emojiOpen = false
+        pagePickerOpen = true
+        panel.visibility = View.GONE
+        emojiPanel.visibility = View.GONE
+        keys.visibility = View.GONE
+        pagePickerPanel.removeAllViews()
+        pagePickerPanel.visibility = View.VISIBLE
+        val labels = listOf("অআ", "কখ", "?১২৩", "=|<", "😀")
+        val tabs = row()
+        labels.forEachIndexed { idx, lbl ->
+            val isEmojiTab = idx == labels.lastIndex
+            val sel = !isEmojiTab && idx == bnPage
+            val b = Button(this).apply {
+                text = lbl
+                textSize = 17f
+                isAllCaps = false
+                setTextColor(cText)
+                minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+                stateListAnimator = null
+                background = rect(if (sel) cAccent else cFn, 8)
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                setOnClickListener {
+                    click(true)
+                    if (isEmojiTab) {
+                        closePagePicker()
+                        openEmoji()
+                    } else {
+                        bnPage = idx
+                        closePagePicker()
+                        render()
+                    }
+                }
+            }
+            tabs.addView(b)
+        }
+        pagePickerPanel.addView(tabs)
+        val pages = listOf(bnConsonants, bnVowels, bnNumbers, bnSpecial)
+        val cur = pages[bnPage]
+        for (r in cur) {
+            val rr = row()
+            for (s in r) rr.addView(key(label(s), 1f, 18f) { commit(s) })
+            pagePickerPanel.addView(rr)
+        }
+        val eb = row()
+        eb.addView(key("ABC", 1.5f, 15f, cFn, 40, cFnText, true) { closePagePicker() })
+        eb.addView(key("space", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
+        eb.addView(repeatKey("⌫", 1.5f) { backspace() })
+        pagePickerPanel.addView(eb)
+        updateTransBtn()
+    }
+
+    private fun closePagePicker() {
+        pagePickerOpen = false
+        pagePickerPanel.visibility = View.GONE
+        keys.visibility = View.VISIBLE
+        updateTransBtn()
+    }
+
 
     private fun buildEmojiTabs() {
         emojiTabs.removeAllViews()
