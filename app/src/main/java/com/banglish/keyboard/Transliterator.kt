@@ -2,7 +2,9 @@ package com.banglish.keyboard
 
 object Transliterator {
 
-    // ---------- বাংলা -> Banglish ----------
+    // =====================================================
+    //  বাংলা -> Banglish
+    // =====================================================
     private val consMap: Map<Char, String> = mapOf(
         'ক' to "k", 'খ' to "kh", 'গ' to "g", 'ঘ' to "gh", 'ঙ' to "ng",
         'চ' to "ch", 'ছ' to "ch", 'জ' to "j", 'ঝ' to "jh", 'ঞ' to "n",
@@ -29,7 +31,8 @@ object Transliterator {
         val base: String,
         val vowel: String?,
         val noInherent: Boolean,
-        val ya: Boolean = false
+        val ya: Boolean = false,
+        val conj: Boolean = false
     ) {
         var suffix = ""
     }
@@ -61,15 +64,36 @@ object Transliterator {
             val c = w[i]
             val cons = consMap[c]
             if (cons != null) {
+                val first = units.isEmpty()
                 val sb = StringBuilder(cons)
                 var last: String = cons
                 var ya = false
+                var conj = false
+                var yaInit = false
                 i++
                 while (i + 1 < w.length && w[i] == '\u09CD' && consMap.containsKey(w[i + 1])) {
                     val n = w[i + 1]
-                    if (n == '\u09AF') {
-                        sb.append(last)      // য-ফলা doubles the consonant: ত্য -> tt
+                    conj = true
+                    if (n == '\u09AF') {                       // য-ফলা
                         ya = true
+                        if (last == "r") {
+                            sb.append("j"); last = "j"          // র্য -> rj
+                        } else if (first && sb.toString() == cons) {
+                            sb.append("y"); yaInit = true; ya = false   // ব্য -> by
+                        } else {
+                            sb.append(last)                     // ত্য -> tt
+                        }
+                    } else if (n == '\u09AC') {                // ব-ফলা
+                        ya = true
+                        if (last == "t") {
+                            sb.append("t")                      // ত্ব -> tt
+                        } else if (first && sb.toString() == cons) {
+                            ya = false                          // স্ব at start: silent
+                        } else {
+                            sb.append("w"); last = "w"
+                        }
+                    } else if (n == '\u09B7' && last == "k") { // ক্ষ -> kkh
+                        sb.append("kh"); last = "kh"
                     } else {
                         last = consMap[n]!!
                         sb.append(last)
@@ -85,7 +109,8 @@ object Transliterator {
                     noInh = true
                     i++
                 }
-                units.add(Unit(sb.toString(), vowel, noInh, ya))
+                if (yaInit && vowel == null) vowel = "a"
+                units.add(Unit(sb.toString(), vowel, noInh, ya, conj))
             } else if (indepMap.containsKey(c)) {
                 units.add(Unit("", indepMap[c], true))
                 i++
@@ -106,8 +131,12 @@ object Transliterator {
                     out.append('o')
                 } else {
                     val isLast = k == units.size - 1 && u.suffix.isEmpty()
-                    val nextExplicit = k + 1 < units.size && units[k + 1].vowel != null
-                    if (!isLast && (k == 0 || !nextExplicit)) out.append('o')
+                    if (isLast && u.conj) {
+                        out.append('o')                         // শব্দ -> shobdo
+                    } else {
+                        val nextExplicit = k + 1 < units.size && units[k + 1].vowel != null
+                        if (!isLast && (k == 0 || !nextExplicit)) out.append('o')
+                    }
                 }
             }
             out.append(u.suffix)
@@ -115,16 +144,18 @@ object Transliterator {
         return out.toString()
     }
 
-    // ---------- Banglish -> বাংলা ----------
-    private val consonants = listOf(
-        "chh" to "ছ", "ng" to "ঙ",
+    // =====================================================
+    //  Banglish -> বাংলা
+    // =====================================================
+    private val rCons = listOf(
+        "chchh" to "চ্ছ", "cchh" to "চ্ছ", "chch" to "চ্ছ", "cch" to "চ্ছ",
+        "kkh" to "ক্ষ", "ksh" to "ক্ষ", "chh" to "ছ", "ng" to "ঙ",
         "Th" to "ঠ", "Dh" to "ঢ", "kh" to "খ", "gh" to "ঘ", "ch" to "ছ", "jh" to "ঝ",
         "th" to "থ", "dh" to "ধ", "ph" to "ফ", "bh" to "ভ", "sh" to "শ",
         "T" to "ট", "D" to "ড", "N" to "ণ",
-        "k" to "ক", "g" to "গ", "c" to "চ", "j" to "জ", "t" to "ত", "d" to "দ",
-        "n" to "ন", "p" to "প", "f" to "ফ", "b" to "ব", "v" to "ভ", "m" to "ম",
-        "y" to "\u09DF", "r" to "র", "l" to "ল", "s" to "স", "h" to "হ",
-        "z" to "জ", "q" to "ক"
+        "k" to "ক", "g" to "গ", "c" to "চ", "j" to "জ", "t" to "ত", "d" to "দ", "n" to "ন",
+        "p" to "প", "f" to "ফ", "b" to "ব", "v" to "ভ", "m" to "ম", "y" to "Y", "r" to "র",
+        "l" to "ল", "s" to "স", "h" to "হ", "z" to "জ", "q" to "ক"
     )
     private val vowelTokens = listOf("oi", "ou", "ee", "oo", "a", "e", "i", "o", "u")
     private val independent = mapOf(
@@ -135,42 +166,99 @@ object Transliterator {
         "a" to "া", "e" to "ে", "i" to "ি", "o" to "ো", "u" to "ু",
         "ee" to "ী", "oo" to "ূ", "oi" to "ৈ", "ou" to "ৌ"
     )
+    private val conjPairs = setOf(
+        "n+d", "n+t", "n+dh", "n+th", "m+b", "m+p", "s+t", "s+th", "s+k", "s+p",
+        "s+n", "s+m", "k+t", "l+p", "l+t", "l+d", "l+m", "n+j", "n+ch",
+        "sh+th", "sh+t", "sh+k", "sh+p", "sh+n", "sh+m", "b+d", "g+n", "t+m", "d+m"
+    )
+    private val dict = mapOf(
+        "tomake" to "তোমাকে", "tomar" to "তোমার", "tomra" to "তোমরা",
+        "tomader" to "তোমাদের", "tomay" to "তোমায়", "kothay" to "কোথায়",
+        "kono" to "কোনো", "ora" to "ওরা", "ota" to "ওটা", "ore" to "ওরে",
+        "oke" to "ওকে", "ok" to "ওকে"
+    )
 
-    fun toBangla(s: String): String {
+    private fun isConj(a: String, b: String): Boolean =
+        b == "r" || a == b || conjPairs.contains("$a+$b")
+
+    private fun sentenceStart(s: String, idx: Int): Boolean {
+        var j = idx - 1
+        while (j >= 0 && (s[j] == ' ' || s[j] == '\t')) j--
+        return j < 0 || s[j] in ".!?\n\r\u0964"
+    }
+
+    fun toBangla(s: String): String =
+        Regex("[A-Za-z]+").replace(s) { m ->
+            val w = m.value
+            // English names / acronyms (Google, OK) stay as they are
+            val keep = w.length >= 2 && (
+                w.all { it.isUpperCase() } ||
+                    (!sentenceStart(s, m.range.first) && w[0].isUpperCase() &&
+                        w.drop(1).all { it.isLowerCase() })
+                )
+            if (keep) w else (dict[w.lowercase()] ?: convertRun(w))
+        }
+
+    private fun convertRun(w: String): String {
         val out = StringBuilder()
         var i = 0
-        var afterCons = false
-        while (i < s.length) {
-            val c = s[i]
-            if (c.code > 127 || !c.isLetter()) {
-                out.append(c); afterCons = false; i++; continue
-            }
-            val seg = s.substring(i, minOf(i + 3, s.length))
+        var state = 0          // 0 = none/vowel, 1 = after consonant, 2 = after consonant + inherent 'o'
+        var prev = ""
+        var lc = false         // last consonant was part of a conjunct
+        while (i < w.length) {
+            val seg = w.substring(i, minOf(i + 4, w.length))
             val n = if (seg[0] in "TDN") seg[0] + seg.substring(1).lowercase() else seg.lowercase()
 
-            // "ng" before a consonant or at word end => ং
             if (n.startsWith("ng")) {
-                val nxt = s.getOrNull(i + 2)?.lowercaseChar()
-                if (nxt == null || nxt !in "aeiou") {
-                    out.append("ং"); afterCons = false; i += 2; continue
+                val nx = w.getOrNull(i + 2)?.lowercaseChar()
+                if (nx == null || nx !in "aeiou") {
+                    out.append("ং"); state = 0; i += 2; continue
                 }
             }
+
             val vow = vowelTokens.firstOrNull { n.startsWith(it) }
             if (vow != null) {
-                out.append(if (afterCons) signs[vow] else independent[vow])
-                afterCons = false
-                i += vow.length
+                val len = vow.length
+                val atEnd = i + len >= w.length
+                if (vow == "o") {
+                    if (state == 1) {
+                        if (atEnd) {
+                            if (!lc) out.append("ো")
+                            state = 0
+                        } else {
+                            state = 2                        // inherent vowel, write nothing
+                        }
+                    } else if (state == 0 && i == 0) {
+                        val nx = w.getOrNull(1)?.lowercaseChar()
+                        out.append(if (nx == null || nx == 'y') "ও" else "অ")
+                        state = 0
+                    } else {
+                        out.append("ও"); state = 0
+                    }
+                } else {
+                    out.append(if (state == 1) signs[vow] else independent[vow])
+                    state = 0
+                }
+                i += len
                 continue
             }
-            val con = consonants.firstOrNull { n.startsWith(it.first) }
+
+            val con = rCons.firstOrNull { n.startsWith(it.first) }
             if (con != null) {
-                if (afterCons) out.append('\u09CD')
-                out.append(con.second)
-                afterCons = true
+                var hs = false
+                if (state == 1 && isConj(prev, con.first)) {
+                    out.append('\u09CD'); hs = true
+                }
+                out.append(
+                    if (con.second == "Y") (if (i == 0) "য" else "\u09DF") else con.second
+                )
+                lc = hs || con.second.contains('\u09CD')
+                prev = con.first
+                state = 1
                 i += con.first.length
                 continue
             }
-            out.append(c); afterCons = false; i++
+            out.append(w[i]); state = 0; i++
         }
         return out.toString()
     }

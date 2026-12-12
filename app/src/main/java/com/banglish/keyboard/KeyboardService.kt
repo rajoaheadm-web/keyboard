@@ -27,6 +27,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -60,6 +61,12 @@ class KeyboardService : InputMethodService() {
     private lateinit var keys: LinearLayout
     private lateinit var panel: LinearLayout
     private lateinit var chipRow: LinearLayout
+    private lateinit var emojiPanel: LinearLayout
+    private lateinit var emojiTabs: LinearLayout
+    private lateinit var emojiGrid: LinearLayout
+    private lateinit var emojiScroll: ScrollView
+    private var emojiOpen = false
+    private var emojiCat = 1
     private lateinit var resultView: TextView
     private lateinit var micBtn: Button
     private lateinit var transBtn: Button
@@ -129,8 +136,8 @@ class KeyboardService : InputMethodService() {
 
         // top toolbar
         val bar = row()
-        bar.addView(key("বাংলা→Banglish", 2f, 12f, cAccent, 36, Color.WHITE, true) { convert(true) })
-        bar.addView(key("Banglish→বাংলা", 2f, 12f, cAccent, 36, Color.WHITE, true) { convert(false) })
+        bar.addView(key("বাংলা→Banglish", 2f, 11.5f, cAccent, 36, Color.WHITE, true) { convert(true) })
+        bar.addView(key("Banglish→বাংলা", 2f, 11.5f, cAccent, 36, Color.WHITE, true) { convert(false) })
         micBtn = key("", 1.3f, 12f, cGreen, 36, Color.WHITE, true) { toggleVoice() }
         bar.addView(micBtn)
         transBtn = key("🌐", 1.0f, 14f, cGray, 36, Color.WHITE, true) {
@@ -153,9 +160,8 @@ class KeyboardService : InputMethodService() {
             )
         }
         val pr1 = row()
-        pr1.addView(key("⌨ কিবোর্ড", 1.3f, 13f, cAccent, 36, Color.WHITE, true) { closePanel() })
-        pr1.addView(key("✏ লেখা অনুবাদ", 1.5f, 13f, cKey, 36, cText, true) { translate(boxText(), true) })
-        pr1.addView(key("📋 কপি করা", 1.3f, 13f, cKey, 36, cText, true) { translate(clipText(), false) })
+        pr1.addView(key("✏ লেখা অনুবাদ", 1f, 14f, cKey, 38, cText, true) { translate(boxText(), true) })
+        pr1.addView(key("📋 কপি করা মেসেজ", 1f, 14f, cKey, 38, cText, true) { translate(clipText(), false) })
         panel.addView(pr1)
 
         val hs = HorizontalScrollView(this).apply {
@@ -188,6 +194,32 @@ class KeyboardService : InputMethodService() {
         panel.addView(pr4)
         root.addView(panel)
 
+        // emoji panel
+        emojiPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(214)
+            )
+        }
+        emojiTabs = row()
+        emojiPanel.addView(emojiTabs)
+        emojiScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        emojiGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        emojiScroll.addView(emojiGrid)
+        emojiPanel.addView(emojiScroll)
+        val eb = row()
+        eb.addView(key("ABC", 1.5f, 15f, cFn, 40, cFnText, true) { closeEmoji() })
+        eb.addView(key("space", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
+        eb.addView(repeatKey("⌫", 1.5f) { backspace() })
+        emojiPanel.addView(eb)
+        root.addView(emojiPanel)
+
         render()
         updateMic()
         updateSoundBtn()
@@ -198,6 +230,7 @@ class KeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (!restarting && ::panel.isInitialized && panelOpen) closePanel()
+        if (!restarting && ::emojiPanel.isInitialized && emojiOpen) closeEmoji()
     }
 
     // ---------------------------------------------------------------
@@ -238,9 +271,10 @@ class KeyboardService : InputMethodService() {
         if (bangla) {
             bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f, cFn, 40, cFnText, true) {
                 bnPage = if (bnPage == 0) 1 else 0; render()
-            })
+            }.also { b -> b.setOnLongClickListener { openEmoji(); true } })
         } else {
-            bottom.addView(key(",", 1f, 18f, cFn, 40, cFnText, true) { commit(",") })
+            bottom.addView(key(",", 1f, 18f, cFn, 40, cFnText, true) { commit(",") }
+                .also { b -> b.setOnLongClickListener { openEmoji(); true } })
         }
         bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
         bottom.addView(key(".", 1f, 18f, cFn, 40, cFnText, true) { commit(".") })
@@ -295,6 +329,8 @@ class KeyboardService : InputMethodService() {
     // translate panel
     private fun openPanel() {
         panelOpen = true
+        emojiOpen = false
+        emojiPanel.visibility = View.GONE
         keys.visibility = View.GONE
         panel.visibility = View.VISIBLE
         updateTransBtn()
@@ -372,7 +408,7 @@ class KeyboardService : InputMethodService() {
         resultView.text = "অনুবাদ হচ্ছে…"
         val tl = targetCode
         Thread {
-            val out = try { googleTranslate(text, tl) } catch (e: Exception) { null }
+            val out = translateText(text, tl)
             handler.post {
                 if (id != reqId) return@post
                 if (out.isNullOrBlank()) {
@@ -382,10 +418,35 @@ class KeyboardService : InputMethodService() {
                 } else {
                     lastResult = out
                     resultView.setTextColor(cText)
-                    resultView.text = out
+                    resultView.text = if (out.trim() == text.trim())
+                        "$out\n\n(এই লেখা আগে থেকেই এই ভাষায় আছে)" else out
                 }
             }
         }.start()
+    }
+
+    private fun translateText(text: String, tl: String): String? {
+        val a = try { googleMobile(text, tl) } catch (e: Exception) { null }
+        if (!a.isNullOrBlank()) return a
+        return try { googleTranslate(text, tl) } catch (e: Exception) { null }
+    }
+
+    private fun googleMobile(text: String, tl: String): String? {
+        val q = URLEncoder.encode(text.take(1800), "UTF-8")
+        val url = URL("https://translate.google.com/m?sl=auto&tl=$tl&hl=en&q=$q")
+        val c = url.openConnection() as HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 12000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+        try {
+            val html = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val m = Regex("class=\"result-container\">(.*?)</div>", RegexOption.DOT_MATCHES_ALL).find(html)
+                ?: return null
+            return android.text.Html.fromHtml(m.groupValues[1], android.text.Html.FROM_HTML_MODE_LEGACY)
+                .toString().trim()
+        } finally {
+            c.disconnect()
+        }
     }
 
     private fun googleTranslate(text: String, tl: String): String {
@@ -595,6 +656,121 @@ class KeyboardService : InputMethodService() {
     }
 
     // ---------------------------------------------------------------
+    // emoji keyboard (long-press the key left of the space bar)
+    private val emojiCats = listOf(
+        "🕘" to "",
+        "😀" to "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 👽 👾 🤖",
+        "👋" to "👋 🤚 ✋ 🖖 👌 🤏 ✌ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍ 💅 🤳 💪 🦵 🦶 👂 👃 🧠 👀 👅 👄 💋 👶 👦 👧 👨 👩 👴 👵 🙋 🙆 🙅 🤦 🤷 💃 🕺 🚶 🏃 👪 💑 💏",
+        "❤" to "❤ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 💕 💞 💓 💗 💖 💘 💝 💟 ⭐ 🌟 ✨ ⚡ 🔥 💥 💫 💦 💨 ✔ ✅ ❌ ❎ ➕ ➖ ➗ ❓ ❗ 💯 🔔 🔕 🎵 🎶 ⚠ 🚫 ♻ 🆗 🆒 🆕 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪",
+        "🐶" to "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🐙 🦑 🦐 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦏 🐪 🐫 🦒 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🐐 🦌 🐕 🐩 🐈 🐓 🦃 🐇 🐁 🐀 🌲 🌳 🌴 🌵 🌾 🌿 🍀 🍁 🍂 🍃 🌺 🌻 🌹 🥀 🌷 🌼 🌸 💐 🍄 🌍 🌙 ☀ ⛅ ☁ 🌈 ❄ ⛄ 🌊",
+        "🍔" to "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥒 🌽 🥕 🥔 🍠 🥐 🍞 🥖 🥨 🧀 🥚 🍳 🥞 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🥛 ☕ 🍵 🥤 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹",
+        "⚽" to "⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🏏 ⛳ 🏹 🎣 🥊 🥋 ⛸ 🛹 🎿 🏂 🤼 🤸 🏇 🧘 🏄 🏊 🚣 🚴 🏆 🥇 🥈 🥉 🏅 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 🎯 🎳 🎮 🎰 🧩",
+        "🚗" to "🚗 🚕 🚙 🚌 🚎 🚓 🚑 🚒 🚐 🚚 🚛 🚜 🛵 🚲 🛴 🚨 🚔 🚍 🚘 🚖 ✈ 🚀 🛸 🚁 ⛵ 🚤 🚂 🚆 🚇 🏠 🏡 🏢 🏥 🏦 🏨 🏫 ⛪ 🕌 🕍 🕋 ⛲ ⛺ 🌄 🌅 🌆 🌇 🌉 📱 💻 ⌨ 🖥 📷 📹 📺 📻 ☎ 🔋 🔌 💡 🔦 💰 💳 💎 🔧 🔨 ⚙ 🔒 🔓 🔑 📚 📖 ✏ 📝 📅 📌 📎 ✂ 🎁 🎈 🎉 🎊"
+    )
+
+    private fun recentList(): List<String> =
+        (prefs.getString("recent", "") ?: "").split(" ").filter { it.isNotEmpty() }
+
+    private fun addRecent(e: String) {
+        val l = recentList().toMutableList()
+        l.remove(e)
+        l.add(0, e)
+        prefs.edit().putString("recent", l.take(32).joinToString(" ")).apply()
+    }
+
+    private fun openEmoji() {
+        emojiOpen = true
+        panelOpen = false
+        panel.visibility = View.GONE
+        keys.visibility = View.GONE
+        emojiPanel.visibility = View.VISIBLE
+        emojiCat = if (recentList().isEmpty()) 1 else 0
+        buildEmojiTabs()
+        buildEmojiGrid()
+        updateTransBtn()
+    }
+
+    private fun closeEmoji() {
+        emojiOpen = false
+        emojiPanel.visibility = View.GONE
+        keys.visibility = View.VISIBLE
+    }
+
+    private fun buildEmojiTabs() {
+        emojiTabs.removeAllViews()
+        emojiCats.forEachIndexed { idx, cat ->
+            val sel = idx == emojiCat
+            val b = Button(this).apply {
+                text = cat.first
+                textSize = 17f
+                isAllCaps = false
+                setTextColor(cText)
+                minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+                stateListAnimator = null
+                background = rect(if (sel) cAccent else cFn, 8)
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                }
+                setOnClickListener {
+                    click(true)
+                    emojiCat = idx
+                    buildEmojiTabs()
+                    buildEmojiGrid()
+                }
+            }
+            emojiTabs.addView(b)
+        }
+    }
+
+    private fun buildEmojiGrid() {
+        emojiGrid.removeAllViews()
+        val list = if (emojiCat == 0) recentList()
+        else emojiCats[emojiCat].second.split(" ").filter { it.isNotEmpty() }
+        if (list.isEmpty()) {
+            emojiGrid.addView(TextView(this).apply {
+                text = "এখনো কোনো ইমোজি ব্যবহার করেননি"
+                setTextColor(cFnText)
+                textSize = 14f
+                setPadding(dp(12), dp(24), dp(12), 0)
+            })
+            return
+        }
+        for (chunk in list.chunked(8)) {
+            val r = row()
+            for (e in chunk) r.addView(emojiCell(e))
+            repeat(8 - chunk.size) {
+                r.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                })
+            }
+            emojiGrid.addView(r)
+        }
+        emojiScroll.scrollTo(0, 0)
+    }
+
+    private fun emojiCell(e: String): Button = Button(this).apply {
+        text = e
+        textSize = 24f
+        isAllCaps = false
+        setTextColor(cText)
+        minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        setPadding(0, 0, 0, 0)
+        stateListAnimator = null
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), rect(cKey, 8))
+            addState(intArrayOf(), rect(Color.TRANSPARENT, 8))
+        }
+        layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            click(false)
+            commit(e)
+            addRecent(e)
+        }
+    }
+
+    // ---------------------------------------------------------------
     // helpers
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
@@ -684,7 +860,7 @@ class KeyboardService : InputMethodService() {
         isAllCaps = false
         setTextColor(tc)
         minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-        setPadding(0, 0, 0, 0)
+        setPadding(dp(4), 0, dp(4), 0)
         stateListAnimator = null
         background = bgDrawable(bg)
         layoutParams = LinearLayout.LayoutParams(0, dp(h), weight).apply {
