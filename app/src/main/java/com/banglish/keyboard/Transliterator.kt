@@ -7,7 +7,7 @@ object Transliterator {
     // =====================================================
     private val consMap: Map<Char, String> = mapOf(
         'ক' to "k", 'খ' to "kh", 'গ' to "g", 'ঘ' to "gh", 'ঙ' to "ng",
-        'চ' to "ch", 'ছ' to "ch", 'জ' to "j", 'ঝ' to "jh", 'ঞ' to "n",
+        'চ' to "ch", 'ছ' to "chh", 'জ' to "j", 'ঝ' to "jh", 'ঞ' to "n",
         'ট' to "t", 'ঠ' to "th", 'ড' to "d", 'ঢ' to "dh", 'ণ' to "n",
         'ত' to "t", 'থ' to "th", 'দ' to "d", 'ধ' to "dh", 'ন' to "n",
         'প' to "p", 'ফ' to "f", 'ব' to "b", 'ভ' to "v", 'ম' to "m",
@@ -169,9 +169,9 @@ object Transliterator {
     //  Banglish -> বাংলা
     // =====================================================
     private val rCons = listOf(
-        "chchh" to "চ্ছ", "cchh" to "চ্ছ", "chch" to "চ্ছ", "cch" to "চ্ছ",
+        "chchh" to "চ্ছ", "cchh" to "চ্ছ", "chch" to "চ্চ", "cch" to "চ্ছ",
         "kkh" to "ক্ষ", "ksh" to "ক্ষ", "gy" to "জ্ঞ", "chh" to "ছ", "ng" to "ঙ",
-        "Th" to "ঠ", "Dh" to "ঢ", "kh" to "খ", "gh" to "ঘ", "ch" to "ছ", "jh" to "ঝ",
+        "Th" to "ঠ", "Dh" to "ঢ", "kh" to "খ", "gh" to "ঘ", "ch" to "চ", "jh" to "ঝ",
         "th" to "থ", "dh" to "ধ", "ph" to "ফ", "bh" to "ভ", "sh" to "শ",
         "T" to "ট", "D" to "ড", "N" to "ণ",
         "k" to "ক", "g" to "গ", "c" to "চ", "j" to "জ", "t" to "ত", "d" to "দ", "n" to "ন",
@@ -232,15 +232,27 @@ object Transliterator {
         var t = s.lowercase()
         for ((a, b) in listOf(
             "chh" to "ch", "ee" to "i", "oo" to "u", "bh" to "v", "ph" to "f",
-            "sh" to "s", "z" to "j", "q" to "k", "w" to "v", "o" to "", "y" to ""
+            "sh" to "s", "z" to "j", "q" to "k", "w" to "v", "y" to ""
         )) t = t.replace(a, b)
-        return Regex("(.)\\1+").replace(t) { it.groupValues[1] }
+        t = Regex("([aeiu])\\1+").replace(t) { it.groupValues[1] }   // aa -> a
+        return t.replace("o", "u").replace("e", "i")                   // o/u, e/i একই ধরা
     }
 
     private fun lookupWord(lower: String): String? {
         exactRev[lower]?.let { return it }
         if (lower.length >= 3) fuzzyRev[fuzzyKey(lower)]?.let { return it }
         return null
+    }
+
+    // ক্রিয়ার রূপে (বলতে, জানতে, বললাম, বলল...) দুই ব্যঞ্জনের মাঝখানে যুক্তাক্ষর হয় না।
+    // শব্দের বাকি অংশ ক্রিয়ার প্রত্যয় হলে যুক্তাক্ষর বানানো হবে না।
+    private val verbTail = Regex("^(e|ei|en|ilam|am|e?chh?(i|e|o|en|is|ish|ilam)?)$")
+    private val verbTailL = Regex("^(am|e|en|o|ei|ish|i|ilam|e?chh?(i|e|o|en|is)?)$")
+
+    private fun verbBoundary(a: String, b: String, rest: String): Boolean {
+        if (b == "t" && a != "t") return rest.isNotEmpty() && rest.matches(verbTail)
+        if (a == "l" && b == "l") return rest.matches(verbTailL)
+        return false
     }
 
     private fun isConj(a: String, b: String): Boolean =
@@ -277,7 +289,7 @@ object Transliterator {
         var prev = ""
         var lc = false         // last consonant was part of a conjunct
         while (i < w.length) {
-            val seg = w.substring(i, minOf(i + 4, w.length))
+            val seg = w.substring(i, minOf(i + 5, w.length))
             val n = if (seg[0] in "TDN") seg[0] + seg.substring(1).lowercase() else seg.lowercase()
 
             if (n.startsWith("ng")) {
@@ -325,7 +337,8 @@ object Transliterator {
             if (con != null) {
                 var hs = false
                 // 'w' ব্যঞ্জনের পরপরই এলে ব-ফলা (shw -> শ্ব)
-                if (state == 1 && (isConj(prev, con.first) || con.first == "w")) {
+                val restAfter = w.substring(i + con.first.length).lowercase()
+                if (state == 1 && ((isConj(prev, con.first) && !verbBoundary(prev, con.first, restAfter)) || con.first == "w")) {
                     out.append('\u09CD'); hs = true
                 }
                 out.append(
@@ -452,5 +465,7 @@ object WordList {
 উত্তরণ ছাড়পত্র লড়াই সংগ্রাম প্রতিবাদ প্রতিরোধ প্রতিযোগিতা প্রতিযোগী সংগীত সঙ্গীত
 সংস্কার সংসার সংযোগ সংযুক্ত সংকট সংক্রান্ত দুঃসময় দুঃসাহস নিঃসন্দেহে নিঃশব্দ
 নিঃস্বার্থ অতঃপর কাঁদা বাঁধা হাঁটা মাঁছি আঁকা ধাঁধা
+যাইতেছি যাইতেছে যাইতেছেন যাইতেছিলাম যাবেন যেতে যেতেছি যাওয়া যেমন যেখানে যখন যত যার যাকে যারা যিনি যে মস্তিষ্ক উঠতেছি উঠো উঠে উঠেছি পড়তেছি পড়তে পড়েছিলাম চলতে চললাম বলল বললে খেললাম খেলতেছি খেলতে বলতেছি করতেছি দেখতেছি শুনতেছি আসতেছি যাচ্ছিলাম করতেছিলাম বলতেছিলাম লিখতেছিলাম ছেলেরা ছোটো ছাতা ছুটি ছুরি চাল চুল চাপ
+ছোটবেলা বড়বেলা ছোটভাই বড়ভাই ছোটবোন বড়বোন
 """
 }
