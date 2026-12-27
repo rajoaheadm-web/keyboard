@@ -117,6 +117,7 @@ class KeyboardService : InputMethodService() {
 
     private val enRows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
     private val bnConsonants = listOf(
+        listOf("১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯", "০"),
         listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ"),
         listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন"),
         listOf("প", "ফ", "ব", "ভ", "ম", "য", "র", "ল", "শ", "ষ"),
@@ -1032,8 +1033,14 @@ class KeyboardService : InputMethodService() {
         )
     }
 
-    private fun rect(color: Int, radiusDp: Int = 10): GradientDrawable = GradientDrawable().apply {
-        setColor(color)
+    private fun rect(color: Int, radiusDp: Int = 12): GradientDrawable = GradientDrawable().apply {
+        if (color == Color.TRANSPARENT) {
+            setColor(color)
+        } else {
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = intArrayOf(lighten(color), color)
+            setStroke(dp(1), lighten(lighten(color)))
+        }
         cornerRadius = dp(radiusDp).toFloat()
     }
 
@@ -1045,7 +1052,7 @@ class KeyboardService : InputMethodService() {
         return Color.rgb(r, g, b)
     }
 
-    private fun bgDrawable(color: Int, radiusDp: Int = 10): StateListDrawable =
+    private fun bgDrawable(color: Int, radiusDp: Int = 12): StateListDrawable =
         StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), rect(lighten(color), radiusDp))
             addState(intArrayOf(), rect(color, radiusDp))
