@@ -63,6 +63,9 @@ class KeyboardService : InputMethodService() {
     private var shift = false
     private var panelOpen = false
     private lateinit var keys: LinearLayout
+    private lateinit var suggestRow: LinearLayout
+    private lateinit var karRow: LinearLayout
+    private var lastConsonant: String? = null
     private lateinit var panel: LinearLayout
     private lateinit var chipRow: LinearLayout
     private lateinit var emojiPanel: LinearLayout
@@ -326,12 +329,15 @@ class KeyboardService : InputMethodService() {
             setPadding(dp(3), dp(4), dp(3), dp(5))
         }
 
-        // suggestion bar (ডিজাইন ছবির মতো)
-        val suggest = row()
-        for (w in listOf("আমি", "তোমার", "করবো")) {
-            suggest.addView(key(w, 1f, 14f, Color.TRANSPARENT, 26, cText, true) { commit("$w ") })
-        }
-        root.addView(suggest)
+        // suggestion bar: লেখা অনুযায়ী শব্দ সাজেশন
+        suggestRow = row()
+        root.addView(suggestRow)
+        buildSuggestions()
+
+        // কার সারি: ব্যঞ্জন চাপলে ওই অক্ষরের কারগুলো দেখায়
+        karRow = row()
+        root.addView(karRow)
+        buildKarRow()
 
         // top toolbar (সুন্দরভাবে সাজানো ও সব বাটন এক সারিতে ফিট করা)
         val bar = row()
@@ -486,7 +492,13 @@ class KeyboardService : InputMethodService() {
             val rows = if (bnPage == 0) bnConsonants else bnVowels
             for (r in rows) {
                 val row = row()
-                for (s in r) row.addView(key(label(s), 1f, 18f) { commit(s) })
+                for (s in r) row.addView(key(label(s), 1f, 18f) {
+                    commit(s)
+                    if (bnPage == 0 && s.length == 1 && s[0] in '\u0995'..'\u09B9') {
+                        lastConsonant = s
+                        buildKarRow()
+                    }
+                })
                 keys.addView(row)
             }
         } else {
@@ -511,7 +523,7 @@ class KeyboardService : InputMethodService() {
 
         val bottom = row()
         bottom.addView(key(if (bangla) "EN" else "বাং", 1.4f, 16f, cFn, 34, cFnText, true) {
-            bangla = !bangla; shift = false; render()
+            bangla = !bangla; shift = false; lastConsonant = null; buildKarRow(); render()
         })
         if (bangla) {
             bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f, cFn, 34, cFnText, true) {
@@ -534,12 +546,74 @@ class KeyboardService : InputMethodService() {
     // typing
     private fun commit(s: String) {
         currentInputConnection?.commitText(s, 1)
+        if (s == " " || s == "।" || s == "." || s == ",") {
+            lastConsonant = null
+            if (::karRow.isInitialized) buildKarRow()
+        }
+        if (::suggestRow.isInitialized) buildSuggestions()
+    }
+
+    private val karSigns = listOf("া", "ি", "ী", "ু", "ূ", "ৃ", "ে", "ৈ", "ো", "ৌ", "্")
+    private val vowelRow = listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও", "ঔ")
+
+    private fun buildKarRow() {
+        if (!::karRow.isInitialized) return
+        karRow.removeAllViews()
+        karRow.visibility = if (bangla) View.VISIBLE else View.GONE
+        val c = lastConsonant
+        if (c == null) {
+            for (v in vowelRow) {
+                karRow.addView(key(v, 1f, 15f, cFn, 30, cText, true) { commit(v) })
+            }
+        } else {
+            for (sign in karSigns) {
+                karRow.addView(key(c + sign, 1f, 15f, cFn, 30, cText, true) { commit(sign) })
+            }
+        }
+    }
+
+    private val bnWords = listOf(
+        "আমি", "তুমি", "তোমার", "আমার", "কেমন", "আছো", "আছি", "ভালো", "ধন্যবাদ", "করবো",
+        "করতে", "হবে", "আজকে", "কালকে", "এখন", "পরে", "বাড়ি", "কাজ", "সময়", "মানুষ",
+        "বাংলা", "কথা", "বলো", "শোনো", "দেখো", "জানি", "চাই", "পারবো", "যাবো", "আসবো",
+        "খাবো", "দিবো", "নিবো", "হয়েছে", "করেছে", "গিয়েছে", "এসেছে", "ভাই", "বন্ধু", "মা",
+        "বাবা", "ছেলে", "মেয়ে", "স্কুল", "বাজার", "টাকা", "ফোন", "মেসেজ", "ভিডিও", "ছবি",
+        "সুন্দর", "নতুন", "বড়", "ছোট", "অনেক", "একটু", "সবাই", "কেউ", "কিছু", "কেন",
+        "কখন", "কোথায়", "কিভাবে", "ঠিক", "আচ্ছা", "হ্যাঁ", "না", "আর", "কিন্তু", "তাহলে",
+        "যখন", "তখন", "সকালে", "রাতে", "দিনে", "বছর", "মাস", "সপ্তাহ", "ঘণ্টা", "মিনিট"
+    )
+
+    private fun buildSuggestions() {
+        if (!::suggestRow.isInitialized) return
+        suggestRow.removeAllViews()
+        val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString() ?: ""
+        val current = before.takeLastWhile { !it.isWhitespace() && it != '।' && it != '.' && it != ',' }
+        val matches = if (current.isEmpty()) listOf("আমি", "তোমার", "করবো")
+        else bnWords.filter { it.startsWith(current) && it != current }.take(3)
+            .ifEmpty { listOf("আমি", "তোমার", "করবো") }
+        for (w in matches) {
+            suggestRow.addView(key(w, 1f, 14f, Color.TRANSPARENT, 26, cText, true) {
+                val ic = currentInputConnection
+                if (ic != null && current.isNotEmpty()) {
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(current.length, 0)
+                    ic.commitText("$w ", 1)
+                    ic.endBatchEdit()
+                    lastConsonant = null
+                    buildKarRow()
+                    buildSuggestions()
+                } else {
+                    commit("$w ")
+                }
+            })
+        }
     }
 
     private fun backspace() {
         val ic = currentInputConnection ?: return
         val sel = ic.getSelectedText(0)
         if (sel.isNullOrEmpty()) ic.deleteSurroundingText(1, 0) else ic.commitText("", 1)
+        if (::suggestRow.isInitialized) buildSuggestions()
     }
 
     private fun enter() {
