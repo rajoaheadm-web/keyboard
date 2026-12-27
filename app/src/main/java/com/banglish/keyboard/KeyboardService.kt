@@ -120,7 +120,6 @@ class KeyboardService : InputMethodService() {
 
     private val enRows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
     private val bnConsonants = listOf(
-        listOf("১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯", "০"),
         listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ"),
         listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন"),
         listOf("প", "ফ", "ব", "ভ", "ম", "য", "র", "ল", "শ", "ষ"),
@@ -336,7 +335,6 @@ class KeyboardService : InputMethodService() {
 
         // কার সারি: ব্যঞ্জন চাপলে ওই অক্ষরের কারগুলো দেখায়
         karRow = row()
-        root.addView(karRow)
         buildKarRow()
 
         // top toolbar (সুন্দরভাবে সাজানো ও সব বাটন এক সারিতে ফিট করা)
@@ -367,6 +365,7 @@ class KeyboardService : InputMethodService() {
         bar.addView(transBtn)
 
         root.addView(bar)
+        root.addView(karRow)
 
         keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(keys)
@@ -494,8 +493,13 @@ class KeyboardService : InputMethodService() {
                 val row = row()
                 for (s in r) row.addView(key(label(s), 1f, 18f) {
                     commit(s)
-                    if (bnPage == 0 && s.length == 1 && s[0] in '\u0995'..'\u09B9') {
+                    if (bnPage == 0 && s.length == 1 &&
+                        (s[0] in '\u0995'..'\u09B9' || s[0] in '\u09DC'..'\u09DF')) {
                         lastConsonant = s
+                        buildKarRow()
+                    } else if (bnPage == 0) {
+                        // সংখ্যা/চিহ্নের পর পুরনো কার-সারি রাখা যাবে না
+                        lastConsonant = null
                         buildKarRow()
                     }
                 })
@@ -546,7 +550,8 @@ class KeyboardService : InputMethodService() {
     // typing
     private fun commit(s: String) {
         currentInputConnection?.commitText(s, 1)
-        if (s == " " || s == "।" || s == "." || s == ",") {
+        if (s == " " || s == "।" || s == "." || s == "," || s in karSigns ||
+            s in vowelRow || s in listOf("ং", "ঃ", "ঁ", "ৎ")) {
             lastConsonant = null
             if (::karRow.isInitialized) buildKarRow()
         }
@@ -588,9 +593,12 @@ class KeyboardService : InputMethodService() {
         suggestRow.removeAllViews()
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString() ?: ""
         val current = before.takeLastWhile { !it.isWhitespace() && it != '।' && it != '.' && it != ',' }
-        val matches = if (current.isEmpty()) listOf("আমি", "তোমার", "করবো")
-        else bnWords.filter { it.startsWith(current) && it != current }.take(3)
-            .ifEmpty { listOf("আমি", "তোমার", "করবো") }
+        val matches = when {
+            !bangla -> emptyList()
+            current.isEmpty() -> listOf("আমি", "তোমার", "করবো")
+            else -> bnWords.filter { it.startsWith(current) && it != current }.take(3)
+                .ifEmpty { listOf(current) }
+        }
         for (w in matches) {
             suggestRow.addView(key(w, 1f, 14f, Color.TRANSPARENT, 26, cText, true) {
                 val ic = currentInputConnection
@@ -613,6 +621,8 @@ class KeyboardService : InputMethodService() {
         val ic = currentInputConnection ?: return
         val sel = ic.getSelectedText(0)
         if (sel.isNullOrEmpty()) ic.deleteSurroundingText(1, 0) else ic.commitText("", 1)
+        lastConsonant = null
+        if (::karRow.isInitialized) buildKarRow()
         if (::suggestRow.isInitialized) buildSuggestions()
     }
 
