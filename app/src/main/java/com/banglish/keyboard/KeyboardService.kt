@@ -329,33 +329,33 @@ class KeyboardService : InputMethodService() {
         // suggestion bar (ডিজাইন ছবির মতো)
         val suggest = row()
         for (w in listOf("আমি", "তোমার", "করবো")) {
-            suggest.addView(key(w, 1f, 14f, Color.TRANSPARENT, 30, cText, true) { commit("$w ") })
+            suggest.addView(key(w, 1f, 14f, Color.TRANSPARENT, 26, cText, true) { commit("$w ") })
         }
         root.addView(suggest)
 
         // top toolbar (সুন্দরভাবে সাজানো ও সব বাটন এক সারিতে ফিট করা)
         val bar = row()
-        bnToEnBtn = key("বাংলা→Banglish", 1.75f, 10.5f, cAccent, 36, Color.WHITE, true) {
+        bnToEnBtn = key("বাংলা→Banglish", 1.75f, 10.5f, cAccent, 32, Color.WHITE, true) {
             convert(true)
         }.apply { maxLines = 1 }
         bar.addView(bnToEnBtn)
 
-        enToBnBtn = key("Banglish→বাংলা", 1.75f, 10.5f, cAccent, 36, Color.WHITE, true) {
+        enToBnBtn = key("Banglish→বাংলা", 1.75f, 10.5f, cAccent, 32, Color.WHITE, true) {
             if (bangla) convert(false) else toast("বাংলা মোডে গিয়ে চাপুন")
         }.apply { maxLines = 1 }
         bar.addView(enToBnBtn)
 
-        micBtn = key("", 1.25f, 11f, cGreen, 36, Color.WHITE, true) { toggleVoice() }.apply { maxLines = 1 }
+        micBtn = key("", 1.25f, 11f, cGreen, 32, Color.WHITE, true) { toggleVoice() }.apply { maxLines = 1 }
         bar.addView(micBtn)
 
-        speakBarBtn = key("🔊", 0.85f, 13.5f, cGray, 36, Color.WHITE, true) {
+        speakBarBtn = key("🔊", 0.85f, 13.5f, cGray, 32, Color.WHITE, true) {
             val textToRead = if (panelOpen && lastResult.isNotBlank()) lastResult else boxText()
             val langToRead = if (panelOpen && lastResult.isNotBlank()) targetCode else if (bangla) "bn" else "en"
             speakText(textToRead, langToRead)
         }
         bar.addView(speakBarBtn)
 
-        transBtn = key("🌐", 0.85f, 13.5f, cGray, 36, Color.WHITE, true) {
+        transBtn = key("🌐", 0.85f, 13.5f, cGray, 32, Color.WHITE, true) {
             if (panelOpen) closePanel() else openPanel()
         }
         bar.addView(transBtn)
@@ -434,7 +434,7 @@ class KeyboardService : InputMethodService() {
         panel.addView(boxContainer)
 
         val pr4 = row()
-        pr4.addView(key("✓ বসাও", 1f, 15f, cGreen, 40, Color.WHITE, true) { insertResult() })
+        pr4.addView(key("✓ বসাও", 1f, 15f, cGreen, 34, Color.WHITE, true) { insertResult() })
         panel.addView(pr4)
         root.addView(panel)
 
@@ -458,8 +458,8 @@ class KeyboardService : InputMethodService() {
         emojiScroll.addView(emojiGrid)
         emojiPanel.addView(emojiScroll)
         val eb = row()
-        eb.addView(key("ABC", 1.5f, 15f, cFn, 40, cFnText, true) { closeEmoji() })
-        eb.addView(key("space", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
+        eb.addView(key("ABC", 1.5f, 15f, cFn, 34, cFnText, true) { closeEmoji() })
+        eb.addView(key("space", 4f, 14f, cSpace, 34, cFnText, true) { commit(" ") })
         eb.addView(repeatKey("⌫", 1.5f) { backspace() })
         emojiPanel.addView(eb)
         root.addView(emojiPanel)
@@ -510,21 +510,21 @@ class KeyboardService : InputMethodService() {
         }
 
         val bottom = row()
-        bottom.addView(key(if (bangla) "EN" else "বাং", 1.4f, 16f, cFn, 40, cFnText, true) {
+        bottom.addView(key(if (bangla) "EN" else "বাং", 1.4f, 16f, cFn, 34, cFnText, true) {
             bangla = !bangla; shift = false; render()
         })
         if (bangla) {
-            bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f, cFn, 40, cFnText, true) {
+            bottom.addView(key(if (bnPage == 0) "অআ" else "কখ", 1.4f, 15f, cFn, 34, cFnText, true) {
                 bnPage = if (bnPage == 0) 1 else 0; render()
             }.also { b -> b.setOnLongClickListener { openEmoji(); true } })
         } else {
-            bottom.addView(key(",", 1f, 18f, cFn, 40, cFnText, true) { commit(",") }
+            bottom.addView(key(",", 1f, 18f, cFn, 34, cFnText, true) { commit(",") }
                 .also { b -> b.setOnLongClickListener { openEmoji(); true } })
         }
-        bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f, cSpace, 40, cFnText, true) { commit(" ") })
-        bottom.addView(key(".", 1f, 18f, cFn, 40, cFnText, true) { commit(".") })
+        bottom.addView(key(if (bangla) "বাংলা" else "English", 4f, 14f, cSpace, 34, cFnText, true) { commit(" ") })
+        bottom.addView(key(".", 1f, 18f, cFn, 34, cFnText, true) { commit(".") })
         bottom.addView(repeatKey("⌫", 1.4f) { backspace() })
-        bottom.addView(key("⏎", 1.4f, 18f, cAccent, 40, Color.WHITE, true) { enter() })
+        bottom.addView(key("⏎", 1.4f, 18f, cAccent, 34, Color.WHITE, true) { enter() })
         keys.addView(bottom)
         updateMic()
         updateConvertBtns()
@@ -1064,7 +1064,7 @@ class KeyboardService : InputMethodService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun repeatKey(label: String, weight: Float, onTick: () -> Unit): Button {
-        val b = key(label, weight, 18f, cFn, 40, cFnText, true) {}
+        val b = key(label, weight, 18f, cFn, 34, cFnText, true) {}
         val runner = object : Runnable {
             override fun run() {
                 onTick()
@@ -1098,7 +1098,7 @@ class KeyboardService : InputMethodService() {
         weight: Float = 1f,
         size: Float = 18f,
         bg: Int = cKey,
-        h: Int = 40,
+        h: Int = 34,
         tc: Int = cText,
         fn: Boolean = false,
         onClick: () -> Unit
