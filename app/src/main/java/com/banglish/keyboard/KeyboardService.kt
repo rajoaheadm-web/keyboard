@@ -45,17 +45,17 @@ import java.util.Locale
 class KeyboardService : InputMethodService() {
 
     // ---------- colours ----------
-    private val cBgTop = Color.parseColor("#1D222B")
-    private val cBgBottom = Color.parseColor("#11141A")
-    private val cKey = Color.parseColor("#2D333D")
-    private val cFn = Color.parseColor("#232830")
-    private val cSpace = Color.parseColor("#363E4A")
-    private val cText = Color.parseColor("#EDEFF3")
-    private val cFnText = Color.parseColor("#AAB3C2")
-    private val cAccent = Color.parseColor("#4F8CFF")
-    private val cGreen = Color.parseColor("#2EAD6B")
+    private val cBgTop = Color.parseColor("#0B1E3A")
+    private val cBgBottom = Color.parseColor("#060F1F")
+    private val cKey = Color.parseColor("#1C3050")
+    private val cFn = Color.parseColor("#152741")
+    private val cSpace = Color.parseColor("#243A5E")
+    private val cText = Color.parseColor("#F2F6FF")
+    private val cFnText = Color.parseColor("#B9C7DE")
+    private val cAccent = Color.parseColor("#1E90FF")
+    private val cGreen = Color.parseColor("#0FBF8F")
     private val cRed = Color.parseColor("#E5484D")
-    private val cGray = Color.parseColor("#4A5262")
+    private val cGray = Color.parseColor("#2A3F63")
 
     // ---------- state ----------
     private var bangla = false
@@ -260,6 +260,17 @@ class KeyboardService : InputMethodService() {
             engine.language = locale
         }
 
+        // সবচেয়ে স্বাভাবিক (high-quality) কণ্ঠ বেছে নেওয়া, রোবোটিক ভাব কমাতে
+        try {
+            val best = engine.voices
+                ?.filter { it.locale.language == locale.language }
+                ?.maxByOrNull { it.quality }
+            if (best != null) engine.voice = best
+        } catch (_: Exception) {
+        }
+        engine.setSpeechRate(0.95f)
+        engine.setPitch(1.0f)
+
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
@@ -313,6 +324,13 @@ class KeyboardService : InputMethodService() {
             )
             setPadding(dp(3), dp(4), dp(3), dp(5))
         }
+
+        // suggestion bar (ডিজাইন ছবির মতো)
+        val suggest = row()
+        for (w in listOf("আমি", "তোমার", "করবো")) {
+            suggest.addView(key(w, 1f, 14f, Color.TRANSPARENT, 30, cText, true) { commit("$w ") })
+        }
+        root.addView(suggest)
 
         // top toolbar (সুন্দরভাবে সাজানো ও সব বাটন এক সারিতে ফিট করা)
         val bar = row()
